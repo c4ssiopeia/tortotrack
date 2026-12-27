@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Suggested limits</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&amp;family=Figtree:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#F0A17E}a:hover{color:#FFC4A8}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #C79A3B;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; position: relative; background: #161514; color: #EFEBE5; font-family: Figtree, sans-serif; display: flex; flex-direction: column; overflow: hidden">
+<header style="background: #22201E; color: #FFFFFF; flex-shrink: 0"><div style="height: 56px; padding: 0 18px; display: flex; align-items: center; font-family: 'Bricolage Grotesque', sans-serif; font-size: 22px; font-weight: 700">tortotrack</div><nav aria-label="Main" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr))"><a href="TodayDark.dc.html" aria-label="Today" style="height: 56px; box-sizing: border-box; border-bottom: 3px solid transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #FFFFFF; font-size: 12px; font-weight: 500; text-decoration: none"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 16c0-6 4-10 9-10s9 4 9 10z"></path><path d="M7 16v3M17 16v3M8 12l3-1 2 2 4-2"></path></svg><span>Today</span></a><a href="ListDark.dc.html" aria-label="List" style="height: 56px; box-sizing: border-box; border-bottom: 3px solid transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #FFFFFF; font-size: 12px; font-weight: 500; text-decoration: none"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"></rect><path d="M4 10h16M4 14.5h16M10 10v9"></path></svg><span>List</span></a><a href="GraphDark.dc.html" aria-label="Graph" style="height: 56px; box-sizing: border-box; border-bottom: 3px solid transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #FFFFFF; font-size: 12px; font-weight: 500; text-decoration: none"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l5 5 4-3 7 9"></path><path d="M4 20h16"></path></svg><span>Graph</span></a><a href="SettingsDark.dc.html" aria-label="Settings" style="height: 56px; box-sizing: border-box; border-bottom: 3px solid #E0B75C; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #FFFFFF; font-size: 12px; font-weight: 500; text-decoration: none"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"></path><circle cx="15" cy="7" r="2"></circle><circle cx="9" cy="17" r="2"></circle></svg><span>Settings</span></a></nav></header>
+<div style="flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 14px 20px 14px; display: flex; flex-direction: column; gap: 12px">
+<h1 style="margin: 0; font-family: 'Bricolage Grotesque', sans-serif; font-weight: 700; font-size: 22px; color: #EFEBE5">Suggested limits</h1>
+<div style="flex-shrink: 0; background: #22201E; border-radius: 18px; padding: 4px 14px">
+<div style="display: flex; align-items: center; justify-content: space-between; height: 48px"><div style="display: flex; flex-direction: column"><span style="font-size: 15px; font-weight: 600">Current weight</span><span style="font-size: 13px; color: #B5AEA4">always from your trend</span></div><span style="font-size: 18px; font-weight: 600">{{w}}</span></div>
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; height: 52px"><span style="font-size: 15px; font-weight: 600">Energy use</span><div role="group" aria-label="Energy use" style="display: flex; gap: 4px"><sc-for list="{{modes}}" as="o" hint-placeholder-count="2"><button type="button" aria-pressed="{{o.on}}" onClick="{{o.pick}}" style="height: 44px; padding: 0 12px; font-size: 14px; font-weight: 600; background: {{o.bg}}; color: {{o.fg}}; border: 0; border-radius: 14px; font-family: inherit; cursor: pointer; flex-shrink: 0">{{o.t}}</button></sc-for></div></div>
+<sc-if value="{{own}}" hint-placeholder-val="{{ true }}"><div>
+<div style="display: flex; align-items: center; justify-content: space-between; height: 54px"><div style="display: flex; flex-direction: column"><label for="fk" style="font-size: 15px; font-weight: 600">My daily use</label><span style="font-size: 13px; color: #B5AEA4">everything you burn</span></div><div style="display: flex; align-items: center; gap: 8px; font-size: 15px"><input id="fk" type="text" inputmode="numeric" value="{{own_k}}" onChange="{{setK}}" style="width: 84px; height: 44px; box-sizing: border-box; border: 1px solid #8A837A; border-radius: 12px; padding: 0 10px; font-family: inherit; font-size: 18px; font-weight: 600; color: #EFEBE5; background: #22201E; text-align: right"><span style="width: 32px">kcal</span></div></div>
+<div style="display: flex; align-items: center; justify-content: space-between; height: 54px"><div style="display: flex; flex-direction: column"><label for="fm" style="font-size: 15px; font-weight: 600">Weight back then</label><span style="font-size: 13px; color: #B5AEA4">when you measured it</span></div><div style="display: flex; align-items: center; gap: 8px; font-size: 15px"><input id="fm" type="text" inputmode="numeric" value="{{own_w}}" onChange="{{setM}}" style="width: 84px; height: 44px; box-sizing: border-box; border: 1px solid #8A837A; border-radius: 12px; padding: 0 10px; font-family: inherit; font-size: 18px; font-weight: 600; color: #EFEBE5; background: #22201E; text-align: right"><span style="width: 32px">kg</span></div></div>
+</div></sc-if>
+<sc-if value="{{est}}" hint-placeholder-val="{{ false }}"><div>
+<div style="display: flex; align-items: center; justify-content: space-between; height: 54px"><div style="display: flex; flex-direction: column"><label for="fa" style="font-size: 15px; font-weight: 600">Age</label><span style="font-size: 13px; color: #B5AEA4">from 18</span></div><div style="display: flex; align-items: center; gap: 8px; font-size: 15px"><input id="fa" type="text" inputmode="numeric" value="{{age}}" onChange="{{setA}}" style="width: 84px; height: 44px; box-sizing: border-box; border: 1px solid #8A837A; border-radius: 12px; padding: 0 10px; font-family: inherit; font-size: 18px; font-weight: 600; color: #EFEBE5; background: #22201E; text-align: right"><span style="width: 32px"></span></div></div>
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; height: 52px"><span style="font-size: 15px; font-weight: 600">Formula</span><div role="group" aria-label="Formula" style="display: flex; gap: 4px"><sc-for list="{{sexes}}" as="o" hint-placeholder-count="2"><button type="button" aria-pressed="{{o.on}}" onClick="{{o.pick}}" style="height: 44px; padding: 0 12px; font-size: 14px; font-weight: 600; background: {{o.bg}}; color: {{o.fg}}; border: 0; border-radius: 14px; font-family: inherit; cursor: pointer; flex-shrink: 0">{{o.t}}</button></sc-for></div></div>
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; height: 52px"><span style="font-size: 15px; font-weight: 600">Activity</span><div role="group" aria-label="Activity" style="display: flex; gap: 4px"><sc-for list="{{acts}}" as="o" hint-placeholder-count="3"><button type="button" aria-pressed="{{o.on}}" onClick="{{o.pick}}" style="height: 44px; padding: 0 12px; font-size: 14px; font-weight: 600; background: {{o.bg}}; color: {{o.fg}}; border: 0; border-radius: 14px; font-family: inherit; cursor: pointer; flex-shrink: 0">{{o.t}}</button></sc-for></div></div>
+</div></sc-if>
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; height: 52px"><span style="font-size: 15px; font-weight: 600">Goal</span><div role="group" aria-label="Goal" style="display: flex; gap: 4px"><sc-for list="{{goals}}" as="o" hint-placeholder-count="2"><button type="button" aria-pressed="{{o.on}}" onClick="{{o.pick}}" style="height: 44px; padding: 0 12px; font-size: 14px; font-weight: 600; background: {{o.bg}}; color: {{o.fg}}; border: 0; border-radius: 14px; font-family: inherit; cursor: pointer; flex-shrink: 0">{{o.t}}</button></sc-for></div></div><sc-if value="{{lose}}" hint-placeholder-val="{{ true }}"><div style="display: flex; align-items: center; justify-content: space-between; height: 54px"><div style="display: flex; flex-direction: column"><span style="font-size: 15px; font-weight: 600">Eat less by</span><span style="font-size: 13px; color: #B5AEA4">up to {{cap}} kcal a day</span></div><div style="display: flex; align-items: center; gap: 8px"><button type="button" aria-label="Lower deficit" onClick="{{dDown}}" style="width: 44px; height: 44px; background: #3A3632; color: #EFEBE5; font-size: 22px; border: 0; border-radius: 14px; font-family: inherit; cursor: pointer; flex-shrink: 0">−</button><span style="font-size: 17px; font-weight: 600; width: 44px; text-align: center">{{def}}</span><button type="button" aria-label="Raise deficit" onClick="{{dUp}}" style="width: 44px; height: 44px; background: #3A3632; color: #EFEBE5; font-size: 22px; border: 0; border-radius: 14px; font-family: inherit; cursor: pointer; flex-shrink: 0">+</button></div></div></sc-if>
+</div>
+<div style="flex-shrink: 0; background: #2C2925; color: #FFFFFF; border-radius: 22px; padding: 14px 18px 8px; display: flex; flex-direction: column">
+<div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px"><div style="display: flex; flex-direction: column"><span style="font-size: 14px; color: #D9D4CC">Your daily target: {{sum}}</span><span style="font-family: 'Bricolage Grotesque', sans-serif; font-weight: 700; font-size: 26px">{{kcal}} kcal</span></div><a href="https://www.fao.org/4/Y5686e/y5686e07.htm" target="_blank" rel="noopener" style="font-size: 14px; color: #F0D497">FAO/WHO</a></div>
+<div style="display: flex; align-items: center; justify-content: space-between; height: 46px"><div style="display: flex; flex-direction: column"><span style="font-size: 16px; font-weight: 600">Oil and spreads</span><span style="font-size: 14px; color: #D9D4CC">{{oil}} · <a href="https://eatforum.org/wp-content/uploads/2026/04/EL_Summary-Report_2025_v1.pdf" target="_blank" rel="noopener" style="font-size: 14px; color: #F0D497">EAT-Lancet 2025</a></span></div><span style="font-size: 18px; font-weight: 700">{{oilT}}</span></div>
+<div style="display: flex; align-items: center; justify-content: space-between; height: 46px"><div style="display: flex; flex-direction: column"><span style="font-size: 16px; font-weight: 600">Nuts and nut butter</span><span style="font-size: 14px; color: #D9D4CC">{{nuts}} · <a href="https://eatforum.org/wp-content/uploads/2026/04/EL_Summary-Report_2025_v1.pdf" target="_blank" rel="noopener" style="font-size: 14px; color: #F0D497">EAT-Lancet 2025</a></span></div><span style="font-size: 18px; font-weight: 700">{{nutsT}}</span></div>
+<div style="display: flex; align-items: center; justify-content: space-between; height: 46px"><div style="display: flex; flex-direction: column"><span style="font-size: 16px; font-weight: 600">Sweets and snacks</span><span style="font-size: 14px; color: #D9D4CC">{{snack}} · <a href="https://www.who.int/europe/news-room/fact-sheets/item/nutrition---maintaining-a-healthy-lifestyle" target="_blank" rel="noopener" style="font-size: 14px; color: #F0D497">WHO healthy diet</a></span></div><span style="font-size: 18px; font-weight: 700">{{snackT}}</span></div>
+</div>
+<p style="margin: 0; font-size: 14px; line-height: 20px; color: #B5AEA4">{{note}}</p>
+</div>
+<div style="padding: 10px 20px 16px; flex-shrink: 0"><a href="TodayDark.dc.html" style="height: 50px; border-radius: 14px; background: #E0B75C; color: #2E2A26; font-size: 16px; font-weight: 600; display: flex; align-items: center; justify-content: center; text-decoration: none">Use these limits</a></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { w: 82, a: '40', sex: 0, act: 0, goal: 0, mode: 0, k: '2500', m: '82', d: 400 }; }
+  renderVals() {
+    const s = this.state;
+    const num = (t, lo, hi) => Math.max(lo, Math.min(hi, parseFloat(String(t).replace(',', '.')) || lo));
+    const K = num(s.k, 1200, 6000), M = num(s.m, 30, 300), A = num(s.a, 18, 100);
+    const ree = (s.sex ? [[15.057, 692.2], [11.472, 873.1], [11.711, 587.7]] : [[14.818, 486.6], [8.126, 845.6], [9.082, 658.5]])[A < 30 ? 0 : A < 60 ? 1 : 2].reduce((m, c) => m * s.w + c);
+    const est = s.mode === 1;
+    const use = est ? ree * [1.55, 1.85, 2.2][s.act] : K + 15 * (s.w - M);
+    const cap = Math.min(600, Math.floor(use * 0.25 / 50) * 50), def = Math.min(s.d, cap);
+    const kcal = Math.round((use - (s.goal === 0 ? def : 0)) / 10) * 10;
+    const now = Math.round(use / 10) * 10;
+    const f = kcal / 2400;
+    const opts = (key, names) => names.map((t, i) => ({ t, on: s[key] === i, bg: s[key] === i ? '#E0B75C' : '#3A3632', fg: s[key] === i ? '#2E2A26' : '#EFEBE5', pick: () => this.setState({ [key]: i }) }));
+    const tl = (n) => { const t = Math.max(1, Math.floor(n)); return t + (t === 1 ? ' tally' : ' tallies'); };
+    return { est, own: !est, own_k: s.k, own_w: s.m, lose: s.goal === 0, cap: String(cap), def: String(def), modes: opts('mode', ['My value', 'Estimate']),
+      setK: (e) => this.setState({ k: e.target.value }), setM: (e) => this.setState({ m: e.target.value }), setA: (e) => this.setState({ a: e.target.value }),
+      dDown: () => this.setState({ d: Math.max(100, def - 50) }), dUp: () => this.setState({ d: Math.min(cap, def + 50) }),
+      note: (est ? 'Estimated use: ' : 'Your use, adjusted to ' + s.w + ' kg: ') + now + ' kcal. Limits are a scaled starting point. You can change every one.',
+      w: s.w + ' kg', age: s.a, kcal: String(kcal), sum: s.goal === 0 ? now + ' − ' + (now - kcal) : 'same as your use',
+      sexes: opts('sex', ['Women', 'Men']), acts: opts('act', ['Low', 'Medium', 'High']), goals: opts('goal', ['Lose', 'Maintain']),
+      oilT: tl(4 * f), nutsT: tl(2 * f), snackT: tl(kcal * 0.1 / 150),
+      oil: Math.round(40 * f) + ' g', nuts: Math.round(50 * f) + ' g', snack: Math.round(kcal * 0.1 / 10) * 10 + ' kcal' };
+  }
+}
+</script>
+</body>
+</html>

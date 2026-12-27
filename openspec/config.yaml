@@ -1,0 +1,7 @@
+schema: spec-driven
+
+context: |
+  Project: tortotrack, Flutter weight + tally tracker (Android + Linux), sqflite.
+  Requirements: docs/v0.6/Lastenheft.md, mockups docs/v0.6/mockup/.
+  Language: English. All artifacts must be written in English.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.

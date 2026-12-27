@@ -1,0 +1,76 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- INTERNET (decision E25, owner request): used ONLY by the update
+         check (lib/src/update_check.dart). It asks the public GitHub tags API
+         of the repository for the newest version number, at most once a day
+         and only while "Check automatically once a day" is on (About page),
+         or when the user taps "Check for updates". No user data, no device
+         data and no app data is ever sent; all data stays on the device.
+         Links still open in the external browser. (Up to 0.6.1 the release
+         build had no INTERNET permission; debug/profile always had it for the
+         Flutter tool.) -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- No backup of the app data.
+         Weight and tally data are health data, so they must not leave the
+         phone through Google's cloud backup or a device-to-device transfer.
+         - allowBackup="false": no Auto Backup / adb backup (Android 11 and
+           older also use it for device transfer).
+         - fullBackupContent="false": belt and braces for Android 6-11
+           Auto Backup rules.
+         - dataExtractionRules: Android 12+ ignores allowBackup for
+           device-to-device transfer; the rules file excludes every domain
+           from cloud backup AND device transfer.
+         Moving data to a new phone stays possible with the CSV export. -->
+    <application
+        android:label="tortotrack"
+        android:name="${applicationName}"
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/LaunchTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize">
+            <!-- Specifies an Android theme to apply to this Activity as soon as
+                 the Android process has started. This theme is visible to the user
+                 while the Flutter UI initializes. After that, this theme continues
+                 to determine the Window background behind the Flutter UI. -->
+            <meta-data
+              android:name="io.flutter.embedding.android.NormalTheme"
+              android:resource="@style/NormalTheme"
+              />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <!-- Don't delete the meta-data below.
+             This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
+        <meta-data
+            android:name="flutterEmbedding"
+            android:value="2" />
+    </application>
+    <!-- Required to query activities that can process text, see:
+         https://developer.android.com/training/package-visibility and
+         https://developer.android.com/reference/android/content/Intent#ACTION_PROCESS_TEXT.
+
+         In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.PROCESS_TEXT"/>
+            <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- url_launcher: lets the app find a browser for https links (source
+             and study links on the info pages). Package visibility only; the
+             browser opens the page; the app never renders web content. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="https"/>
+        </intent>
+    </queries>
+</manifest>
