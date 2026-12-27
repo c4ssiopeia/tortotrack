@@ -153,7 +153,7 @@ enum DayLimitState {
   /// Logged day, category above the limit valid on that day.
   over,
 
-  /// Logged day, goal not reached. Neutral, never the over-limit colour.
+  /// Logged day, goal not reached. Drawn like [over] (v0.7.1).
   missed,
 
   /// Nothing logged that day (no weight, no tally) — never counts as within:
@@ -897,8 +897,9 @@ class _DayMark extends StatelessWidget {
     final c = TortoColors.of(context);
     final (border, fill) = switch (state) {
       DayLimitState.within => (c.tallyInLimit, c.tallyInLimit),
-      DayLimitState.over => (c.tallyOverLimit, Colors.transparent),
-      DayLimitState.missed => (c.textMuted, Colors.transparent),
+      DayLimitState.over ||
+      DayLimitState.missed =>
+        (c.tallyOverLimit, Colors.transparent),
       DayLimitState.notLogged => (c.tallyEmpty, Colors.transparent),
     };
     return Container(

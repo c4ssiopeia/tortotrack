@@ -84,13 +84,14 @@ class TortoColors extends ThemeExtension<TortoColors> {
   /// Turtle shell on the Today screen ("Panzer").
   final Color shell;
 
-  /// Tally mark within the daily limit ("Strich im Limit").
+  /// Tally mark ("Strich im Limit"), and the outline of a free slot.
   final Color tallyInLimit;
 
-  /// Tally mark above the daily limit ("Strich über Limit").
+  /// Tally mark above the daily limit ("Strich über Limit"), and what is
+  /// missing for a goal (v0.7.1).
   final Color tallyOverLimit;
 
-  /// Not-yet-used tally slot (mockup: #DCD8D1 / #4A4540).
+  /// Dividers and unlogged days on the Graph card (mockup: #DCD8D1 / #4A4540).
   final Color tallyEmpty;
 
   /// Trend line accent outside the graph ("Trendlinie"). The graph chart keeps

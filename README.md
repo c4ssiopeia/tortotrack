@@ -5,7 +5,7 @@ John Walker's [The Hacker's Diet](https://www.fourmilab.ch/hackdiet/).
 Weigh yourself in the morning, let the trend line filter out the daily noise,
 and keep a simple tally of the few foods that matter most.
 
-Version 0.7.0
+Version 0.7.1
 
 ## What the app does
 
@@ -28,9 +28,12 @@ Version 0.7.0
 
 All values are example data.
 
-| Today | List | Graph | Suggested limits |
-| :---: | :---: | :---: | :---: |
-| <img src="docs/screenshots/today.png" width="200" alt="Today: trend, weight and tallies on one page"> | <img src="docs/screenshots/list.png" width="200" alt="List: weight, trend and tallies per day"> | <img src="docs/screenshots/graph.png" width="200" alt="Graph: weights and trend line of a month"> | <img src="docs/screenshots/limits.png" width="200" alt="Suggested limits: daily target and tallies"> |
+Today, List, Graph and Suggested limits:
+
+<img src="docs/screenshots/today.png" width="300" alt="Today: trend, weight and tallies on one page">
+<img src="docs/screenshots/list.png" width="300" alt="List: weight, trend and tallies per day">
+<img src="docs/screenshots/graph.png" width="300" alt="Graph: weights and trend line of a month">
+<img src="docs/screenshots/limits.png" width="300" alt="Suggested limits: daily target and tallies">
 
 ### The trend formula
 

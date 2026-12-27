@@ -1,5 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import '../database/tally_models.dart';
+import '../src/tally_presets.dart' show TallyRules;
 import '../src/theme.dart';
 import 'step_button.dart';
 import 'today_palette.dart';
@@ -11,7 +14,7 @@ import 'today_palette.dart';
 /// "Goal" tag), so all rows read alike:
 /// - with a number: "1 of 3 × 1 tbsp", "0 of 0 × 500 ml beer"; a count above
 ///                  it stays visible as the number ("4 of 3", "1 of 0"),
-///                  plus the over-limit colour or the goal check
+///                  plus the red colour or the check
 /// - just count:    "2 × 250 ml · no limit"
 /// An empty unit drops the " × unit" part ("3 of 2", "2 · no limit").
 String tallyLabel({required int count, required int? limit, required String unit}) {
@@ -20,26 +23,42 @@ String tallyLabel({required int count, required int? limit, required String unit
   return '$count of $limit$per';
 }
 
-/// How each dot is drawn: filled (fine), filled over limit, or an empty slot
-/// up to the daily number.
-enum TallyDot { inLimit, overLimit, empty }
+/// How each slot is drawn. A tally is filled, a slot without one is an
+/// outline, so they differ without colour too. The order is the order of the
+/// slots in a row.
+enum TallyDot {
+  /// One tally: filled green.
+  used,
+
+  /// Tally above the limit: filled in the over-limit colour.
+  overLimit,
+
+  /// Slot without a tally, nothing wrong with that: green outline.
+  free,
+
+  /// Tally missing for a goal on a logged day: outline in the over-limit
+  /// colour.
+  missing,
+}
 
 /// Up to this many slots are drawn as dots; more become one bar ([_TallyBar]).
 const int maxTallyDots = 10;
 
-/// Dots for one row: one per tally of the daily number (empty if not used)
-/// plus one per tally above it. A goal has no "over", so those stay normal.
+/// Dots for one row: one per slot of the daily number plus one per tally above
+/// it. A goal has no "over", so those stay normal. Before anything is logged
+/// ([dayLogged] false) nothing counts as missing.
 List<TallyDot> tallyDots(int count, int? limit,
-    {TallyKind kind = TallyKind.limit}) {
+    {TallyKind kind = TallyKind.limit, bool dayLogged = true}) {
   final slots = count > (limit ?? 0) ? count : (limit ?? 0);
+  final below = dayLogged && isBelowGoal(count, limit, kind);
   return [
     for (var k = 0; k < slots; k++)
       if (k >= count)
-        TallyDot.empty
+        below ? TallyDot.missing : TallyDot.free
       else if (isOverLimit(k + 1, limit, kind: kind))
         TallyDot.overLimit
       else
-        TallyDot.inLimit,
+        TallyDot.used,
   ];
 }
 
@@ -55,6 +74,7 @@ class TallyRow extends StatelessWidget {
     super.key,
     required this.category,
     required this.count,
+    required this.dayLogged,
     required this.onEdit,
     required this.onAdd,
     required this.onRemove,
@@ -63,6 +83,12 @@ class TallyRow extends StatelessWidget {
 
   final TallyCategory category;
   final int count;
+
+  /// Whether anything was logged that day ([isDayLogged]). Only then does a
+  /// limit of 0 get its check and a goal below its number turn red, so a fresh
+  /// morning looks neither finished nor wrong.
+  final bool dayLogged;
+
   /// Opens the category sheet; `null` = name not tappable (archived).
   final VoidCallback? onEdit;
   /// `null` for both = read-only row without − and + (an archived category
@@ -80,8 +106,11 @@ class TallyRow extends StatelessWidget {
     final limit = category.dailyLimit;
     final over = isOverLimit(count, limit, kind: category.kind);
     final reached = isGoalReached(count, limit, category.kind);
+    final within = dayLogged && isWithinLimit(count, limit, category.kind);
+    final below = dayLogged && isBelowGoal(count, limit, category.kind);
     final label = tallyLabel(count: count, limit: limit, unit: category.unit);
     final name = category.name;
+    final canAdd = count < TallyRules.maxCountPerDay;
 
     // Minimum, not fixed: the row grows with a large system font.
     return ConstrainedBox(
@@ -92,9 +121,13 @@ class TallyRow extends StatelessWidget {
             child: Semantics(
               button: onEdit != null,
               label: onEdit != null ? 'Edit $name' : name,
-              value: over
-                  ? '$label, over limit'
-                  : (reached ? '$label, goal reached' : label),
+              value: [
+                label,
+                if (over) 'over limit',
+                if (reached) 'goal reached',
+                if (within) 'within limit',
+                if (below) 'below goal',
+              ].join(', '),
               excludeSemantics: true,
               child: InkWell(
                 key: Key('tallyEdit-${category.id}'),
@@ -134,6 +167,9 @@ class TallyRow extends StatelessWidget {
                         category: category,
                         count: count,
                         label: label,
+                        dayLogged: dayLogged,
+                        full: reached || (within && count == limit),
+                        bad: over || below,
                       ),
                     ],
                   ),
@@ -160,9 +196,9 @@ class TallyRow extends StatelessWidget {
             key: Key('tallyPlus-${category.id}'),
             glyph: '+',
             semanticLabel: '$name: add tally',
-            onPressed: onAdd,
-            background: pal.plusButton,
-            foreground: pal.onPlusButton,
+            onPressed: canAdd ? onAdd : null,
+            background: canAdd ? pal.plusButton : pal.plusButtonDisabled,
+            foreground: canAdd ? pal.onPlusButton : pal.minusDisabled,
           ),
           ],
         ],
@@ -172,7 +208,7 @@ class TallyRow extends StatelessWidget {
 }
 
 /// Second line of a row: dots (or a bar), the label, and a check for a
-/// reached goal.
+/// reached goal or a limit that is exactly used up.
 ///
 /// The numbers matter most, so the label gets its full width first and the
 /// dots use what is left. More than [maxTallyDots] slots, or too little room
@@ -183,11 +219,22 @@ class _TallyStatus extends StatelessWidget {
     required this.category,
     required this.count,
     required this.label,
+    required this.dayLogged,
+    required this.full,
+    required this.bad,
   });
 
   final TallyCategory category;
   final int count;
   final String label;
+
+  final bool dayLogged;
+
+  /// Goal reached (or passed) or limit exactly used up: check after the label.
+  final bool full;
+
+  /// Too much for a limit or too little for a goal: label in the alert colour.
+  final bool bad;
 
   static const double _dotWidth = 14;
   static const double _dotGap = 4;
@@ -198,35 +245,50 @@ class _TallyStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = TortoColors.of(context);
-    final limit = category.dailyLimit;
-    final over = isOverLimit(count, limit, kind: category.kind);
-    final reached = isGoalReached(count, limit, category.kind);
-    final dots = tallyDots(count, limit, kind: category.kind);
+    final dots = tallyDots(count, category.dailyLimit,
+        kind: category.kind, dayLogged: dayLogged);
     final style = TextStyle(
       fontSize: 13,
       // Mockup uses the link/alert colour for the text (better contrast than
       // the dot colour).
-      color: over ? c.link : (reached ? c.towardGoal : c.textMuted),
+      color: bad
+          ? c.link
+          : (category.justCount ? c.textMuted : c.towardGoal),
     );
     final scaler = MediaQuery.textScalerOf(context);
     final checkSize = scaler.scale(12);
 
     return LayoutBuilder(builder: (context, box) {
-      final painter = TextPainter(
-        text: TextSpan(
-          text: label,
-          style: DefaultTextStyle.of(context).style.merge(style).merge(
-              MediaQuery.boldTextOf(context)
-                  ? const TextStyle(fontWeight: FontWeight.bold)
-                  : null),
-        ),
-        textDirection: Directionality.of(context),
-        textScaler: scaler,
-        maxLines: 1,
-      )..layout();
-      final textWidth = painter.width.ceilToDouble() +
-          (reached ? _dotGap + checkSize : 0);
-      painter.dispose();
+      final maxLines = scaler.scale(1) > 1 ? 3 : 2;
+      Size measure(String text, {double maxWidth = double.infinity}) {
+        final painter = TextPainter(
+          text: TextSpan(
+            text: text,
+            style: DefaultTextStyle.of(context).style.merge(style).merge(
+                MediaQuery.boldTextOf(context)
+                    ? const TextStyle(fontWeight: FontWeight.bold)
+                    : null),
+          ),
+          textDirection: Directionality.of(context),
+          textScaler: scaler,
+          maxLines: maxLines,
+        )..layout(maxWidth: maxWidth);
+        final size = painter.size;
+        painter.dispose();
+        return size;
+      }
+
+      // The check's room is always reserved, here and in the row below, so that
+      // its appearing never turns the dots into a bar or wraps the label anew.
+      final checkRoom = category.justCount ? 0.0 : _dotGap + checkSize;
+      final textWidth = measure(label).width.ceilToDouble() + checkRoom;
+      // "1" is narrower than "0", the widest digit, and 9 narrower than 10:
+      // without this height a label that just fits with one count would wrap
+      // with the next. Two digits cover every count up to the highest.
+      final minHeight = measure(
+        label.replaceFirst('$count', '0' * math.max(2, '$count'.length)),
+        maxWidth: math.max(0, box.maxWidth - checkRoom),
+      ).height;
       final room = box.maxWidth - textWidth - _labelGap;
       final dotsWidth = dots.length * (_dotWidth + _dotGap) - _dotGap;
 
@@ -242,10 +304,7 @@ class _TallyStatus extends StatelessWidget {
             Container(
               width: _dotWidth,
               height: 8,
-              decoration: BoxDecoration(
-                color: _color(c, d),
-                borderRadius: BorderRadius.circular(4),
-              ),
+              decoration: _decoration(c, d),
             ),
           ],
         ]);
@@ -256,65 +315,97 @@ class _TallyStatus extends StatelessWidget {
         marks = null;
       }
 
-      return Row(children: [
-        if (marks != null) ...[marks, const SizedBox(width: _labelGap)],
-        Flexible(
-          child: Text(
-            label,
-            key: Key('tallyLabel-${category.id}'),
-            // Two lines only happen with a large system font, or with the
-            // longest unit on a 320 dp phone.
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: style,
+      return ConstrainedBox(
+        constraints: BoxConstraints(minHeight: minHeight),
+        child: Row(children: [
+          if (marks != null) ...[marks, const SizedBox(width: _labelGap)],
+          Flexible(
+            child: Text(
+              label,
+              key: Key('tallyLabel-${category.id}'),
+              // More than one line only happens with a large system font, or
+              // with the longest unit on a 320 dp phone.
+              maxLines: maxLines,
+              overflow: TextOverflow.ellipsis,
+              style: style,
+            ),
           ),
-        ),
-        if (reached) ...[
-          const SizedBox(width: _dotGap),
-          // The cue besides the colour; "goal reached" is read out by the row.
-          CustomPaint(
-            key: Key('tallyCheck-${category.id}'),
-            size: Size.square(checkSize),
-            painter: _CheckPainter(c.towardGoal),
-          ),
-        ],
-      ]);
+          if (!category.justCount) ...[
+            const SizedBox(width: _dotGap),
+            // The cue besides the colour; the row reads it out as text.
+            SizedBox.square(
+              dimension: checkSize,
+              child: full
+                  ? CustomPaint(
+                      key: Key('tallyCheck-${category.id}'),
+                      painter: _CheckPainter(c.towardGoal),
+                    )
+                  : null,
+            ),
+          ],
+        ]),
+      );
     });
   }
 }
 
-Color _color(TortoColors c, TallyDot d) => switch (d) {
-      TallyDot.inLimit => c.tallyInLimit,
-      TallyDot.overLimit => c.tallyOverLimit,
-      TallyDot.empty => c.tallyEmpty,
-    };
+/// A slot is either filled or, without a tally, only outlined.
+BoxDecoration _decoration(TortoColors c, TallyDot d) {
+  final color = switch (d) {
+    TallyDot.used || TallyDot.free => c.tallyInLimit,
+    TallyDot.overLimit || TallyDot.missing => c.tallyOverLimit,
+  };
+  final filled = d == TallyDot.used || d == TallyDot.overLimit;
+  return BoxDecoration(
+    color: filled ? color : null,
+    border: filled ? null : Border.all(color: color, width: 1.5),
+    borderRadius: BorderRadius.circular(4),
+  );
+}
 
-/// The dots as one bar, filled in proportion: used tallies, tallies over the
-/// limit, free slots.
+/// The dots as one bar: the tallies in green, then in proportion the rest
+/// (over the limit, free or missing). With slots left the whole bar has their
+/// outline and the green part covers its start.
 class _TallyBar extends StatelessWidget {
   const _TallyBar({required this.dots, required this.width});
 
   final List<TallyDot> dots;
   final double width;
 
+  /// Least width of a part, so that 21 of 20 still shows its red end.
+  static const double _minPart = 8;
+
   @override
   Widget build(BuildContext context) {
     final c = TortoColors.of(context);
+    final used = dots.where((d) => d == TallyDot.used).length;
+    final rest = dots.length - used;
+    final restWidth = used == 0
+        ? width
+        : (width * rest / dots.length).clamp(_minPart, width - _minPart);
+    // All slots after the used ones are of the same kind.
+    final restLook = _decoration(c, dots.last);
     return ClipRRect(
       key: const Key('tallyBar'),
       borderRadius: BorderRadius.circular(4),
-      child: SizedBox(
-        width: width,
-        height: 8,
-        child: Row(children: [
-          for (final d in TallyDot.values)
-            if (dots.where((x) => x == d).length case final n when n > 0)
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+            border: restLook.border, borderRadius: BorderRadius.circular(4)),
+        child: SizedBox(
+          width: width,
+          height: 8,
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (used > 0)
               Expanded(
-                flex: n,
-                child: ColoredBox(
-                    color: _color(c, d), child: const SizedBox.expand()),
+                child: ColoredBox(color: _decoration(c, TallyDot.used).color!),
               ),
-        ]),
+            if (rest > 0)
+              SizedBox(
+                width: restWidth,
+                child: ColoredBox(color: restLook.color ?? Colors.transparent),
+              ),
+          ]),
+        ),
       ),
     );
   }

@@ -286,6 +286,48 @@ void main() {
       expect(await repo.getTalliesForDate(today), isEmpty);
     });
 
+    test('stops at 42 a day, today and on a past day', () async {
+      expect(TallyRules.maxCountPerDay, 42);
+      final oil = (await repo.getActiveCategories()).first;
+      for (final day in [today, '2026-03-01']) {
+        for (var i = 0; i < 41; i++) {
+          await repo.incrementTally(day, oil.id);
+        }
+        Future<int> stored() async =>
+            (await repo.getTalliesForDate(day)).single.count;
+        expect(await stored(), 41);
+        expect(await repo.incrementTally(day, oil.id), 42);
+        expect(await repo.incrementTally(day, oil.id), 42);
+        expect(await stored(), 42);
+        expect(await repo.decrementTally(day, oil.id), 41);
+        expect(await stored(), 41);
+      }
+    });
+
+    test('a stored count above 42 is only ever lowered by −', () async {
+      // Possible with data of an older version, which allowed 99.
+      final oil = (await repo.getActiveCategories()).first;
+      final raw = await factory.openDatabase(path,
+          options: OpenDatabaseOptions(singleInstance: false));
+      for (final day in [today, '2026-03-01']) {
+        await raw.insert('tally_entries', {
+          'date': day, 'category_id': oil.id, 'count': 50, 'limit_at_day': 3,
+        });
+      }
+      await raw.close();
+      for (final day in [today, '2026-03-01']) {
+        Future<int> stored() async =>
+            (await repo.getTalliesForDate(day)).single.count;
+        expect(await stored(), 50);
+        expect(await repo.incrementTally(day, oil.id), 50);
+        await repo.applySuggestedLimits(SuggestedLimits.forTarget(3000));
+        expect(await stored(), 50);
+        expect(await repo.decrementTally(day, oil.id), 49);
+        expect(await repo.incrementTally(day, oil.id), 49);
+        expect(await stored(), 49);
+      }
+    });
+
     test('past day keeps its snapshot after a limit change', () async {
       final oil = (await repo.getActiveCategories()).first;
       await repo.incrementTally('2026-03-01', oil.id);

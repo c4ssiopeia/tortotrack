@@ -1,7 +1,7 @@
 name: tortotrack
 description: "Weight tracking app with Hacker's Diet trend line."
 publish_to: 'none'
-version: 0.7.0+14
+version: 0.7.1+15
 
 environment:
   sdk: ^3.11.1

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
@@ -485,8 +486,11 @@ class AppDatabase {
           whereArgs: [date, categoryId]);
       final existing = rows.isEmpty ? null : TallyEntry.fromRow(rows.first);
       final current = existing?.count ?? 0;
-      final next =
-          (current + delta).clamp(0, TallyRules.maxCountPerDay).toInt();
+      // A count above the maximum (older versions allowed 99) is kept: "+"
+      // does nothing then, "−" lowers it by one.
+      final next = (current + delta)
+          .clamp(0, math.max(current, TallyRules.maxCountPerDay))
+          .toInt();
       if (next == current) return current;
       final isToday = date == _today;
       if (next == 0) {

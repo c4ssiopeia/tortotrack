@@ -19,6 +19,29 @@ Ideas for the next versions, without a release date.
 
 ---
 
+## [0.7.1] - 2026-12-27
+
+### Changed
+- **Limits:** green as long as you are within the limit, a check only when it is
+  exactly used up, red above it.
+- **Goals:** what is still missing is outlined in red; green with a check once
+  the goal is reached. The Graph card marks a missed goal in red too.
+- Up to 42 tallies per category and day (was 99). Higher counts that are already
+  saved stay as they are.
+- **Check for updates** now says why it failed and what to do next, and shows a
+  short code. If GitHub's version list cannot be reached, it asks the release
+  page instead.
+- The result of the update check scrolls into view.
+- README: larger screenshots, all in dark mode.
+
+### Fixed
+- Day sheet: the buttons no longer move after the first tap on an empty day, so
+  a quick second tap counts for the same category.
+- With large system text, tally rows keep their height while you count, and
+  long units get a third line.
+
+---
+
 ## [0.7.0] - 2026-12-27
 
 ### Added

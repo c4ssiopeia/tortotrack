@@ -300,6 +300,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     final c = TortoColors.of(context);
     final useLbs = useLbsNotifier.value;
     final counts = {for (final e in tallies) e.categoryId: e.count};
+    final dayLogged = isDayLogged(tallies, hasWeight: t.todayKg != null);
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
@@ -395,6 +396,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
                       TallyRow(
                         category: cat,
                         count: counts[cat.id] ?? 0,
+                        dayLogged: dayLogged,
                         onEdit: () => showCategorySheet(context,
                             database: _db, existing: cat),
                         onAdd: () => _guard(

@@ -13,6 +13,7 @@ class TodayPalette {
     required this.onPlusButton,
     required this.sheetControl,
     required this.minusDisabled,
+    required this.plusButtonDisabled,
     required this.selectedLabelWeight,
   });
 
@@ -30,6 +31,10 @@ class TodayPalette {
   /// "−" glyph when the count is already 0 (mockup: #A8A29A / #6B655D).
   final Color minusDisabled;
 
+  /// Background of the "+" button at the highest count; its glyph uses
+  /// [minusDisabled].
+  final Color plusButtonDisabled;
+
   /// Label weight on selected chips / the primary button. Figtree w600 is
   /// applied correctly in both modes (see test), but dark text on the gold
   /// dark-mode selection reads optically thinner than the light labels around
@@ -41,6 +46,7 @@ class TodayPalette {
     onPlusButton: Color(0xFFFFFFFF),
     sheetControl: Color(0xFFE1DDD6),
     minusDisabled: Color(0xFFA8A29A),
+    plusButtonDisabled: Color(0xFFE9E6E1),
     selectedLabelWeight: FontWeight.w600,
   );
 
@@ -49,6 +55,7 @@ class TodayPalette {
     onPlusButton: Color(0xFFFFFFFF),
     sheetControl: Color(0xFF3A3632),
     minusDisabled: Color(0xFF6B655D),
+    plusButtonDisabled: Color(0xFF2B2826),
     selectedLabelWeight: FontWeight.w700,
   );
 

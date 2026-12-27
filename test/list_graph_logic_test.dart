@@ -1,5 +1,6 @@
 // Pure logic of the List and Graph tabs (package E, list-graph-update):
 // tally text, trend hint selection and days within limit per category.
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tortotrack/database/database.dart';
 import 'package:tortotrack/database/weight_entry.dart';
@@ -383,6 +384,53 @@ void main() {
         DayLimitState.notLogged,
       ]);
       expect(w.single.withinCount, 3);
+    });
+
+    testWidgets('limit: 0 tallies look exactly as good as a used-up limit',
+        (tester) async {
+      final w = categoryWeeks(
+        activeCategories: [oil],
+        tallies: [
+          tally('2026-12-23', 1, 2, 3),
+          tally('2026-12-24', 1, 3, 3),
+        ],
+        weightDates: {'2026-12-22'}, // logged, 0 tallies
+        today: today,
+      );
+      expect(w.single.days.sublist(3, 6), everyElement(DayLimitState.within));
+      expect(w.single.withinCount, 3);
+
+      await tester.pumpWidget(MaterialApp(
+          home: Scaffold(body: DaysWithinLimitCard(weeks: w))));
+      final marks = tester
+          .widgetList<Container>(find.descendant(
+              of: find.byType(Row), matching: find.byType(Container)))
+          .map((m) => m.decoration)
+          .toList();
+      expect(marks, hasLength(7));
+      expect(marks.sublist(3, 6).toSet(), hasLength(1));
+      expect(marks[3], isNot(marks[2])); // Dec 21: nothing logged
+      expect(find.text('3 of 7'), findsOneWidget);
+    });
+
+    testWidgets('a missed goal looks like an exceeded limit, unlogged does not',
+        (tester) async {
+      await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+              body: DaysWithinLimitCard(weeks: [
+        CategoryWeek(oil, const [
+          DayLimitState.over,
+          DayLimitState.missed,
+          DayLimitState.notLogged,
+        ]),
+      ]))));
+      final marks = tester
+          .widgetList<Container>(find.descendant(
+              of: find.byType(Row), matching: find.byType(Container)))
+          .map((m) => m.decoration)
+          .toList();
+      expect(marks[1], marks[0]);
+      expect(marks[2], isNot(marks[0]));
     });
 
     test('all seven days within → 7 of 7', () {

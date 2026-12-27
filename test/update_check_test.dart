@@ -4,6 +4,7 @@
 //
 // No widget binding here on purpose: flutter_test's binding replaces
 // HttpClient with one that answers 400 to everything.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -201,6 +202,353 @@ void main() {
     });
   });
 
+  group('releaseFromLocation', () {
+    const base = 'https://github.com/c4ssiopeia/tortotrack/releases/tag/';
+
+    test('accepts exactly a release tag of this repository', () {
+      expect(releaseFromLocation('${base}v0.7.0').toString(), '0.7.0');
+      expect(releaseFromLocation('${base}v0.10.12').toString(), '0.10.12');
+    });
+
+    test('rejects everything else', () {
+      for (final l in [
+        null,
+        '',
+        base,
+        '${base}0.7.0',
+        '${base}v0.7',
+        '${base}v0.7.0-rc1',
+        '${base}v0.7.0/',
+        '${base}v0.7.0?x=1',
+        '${base}v0.7.0#x',
+        '${base}v0.7.0\n',
+        ' ${base}v0.7.0',
+        '${base}v1234567890.0.0',
+        '/c4ssiopeia/tortotrack/releases/tag/v0.7.0',
+        'http://github.com/c4ssiopeia/tortotrack/releases/tag/v0.7.0',
+        'https://github.com.example.org/c4ssiopeia/tortotrack/releases/tag/v0.7.0',
+        'https://example.org/c4ssiopeia/tortotrack/releases/tag/v0.7.0',
+        'https://githubxcom/c4ssiopeia/tortotrack/releases/tag/v0.7.0',
+        'https://github.com/other/tortotrack/releases/tag/v9.9.9',
+        'https://github.com/c4ssiopeia/tortotrack/releases',
+        'https://github.com/login',
+      ]) {
+        expect(releaseFromLocation(l), isNull, reason: '$l');
+      }
+    });
+  });
+
+  test('only the real app has the real fallback', () {
+    expect(UpdateChecker(currentVersion: '0.7.1').releaseFetcher,
+        fetchLatestRelease);
+    expect(
+        UpdateChecker(currentVersion: '0.7.1', fetch: () async => '[]')
+            .releaseFetcher,
+        isNull);
+  });
+
+  test('timeout by number, and a connection closed too early', () {
+    expect(
+        describeUpdateError(const SocketException('Verbindung',
+            osError: OSError('Zeitüberschreitung', 110))).failure,
+        UpdateFailure.timeout);
+    final closed = describeUpdateError(const HttpException(
+        'Connection closed before full header was received'));
+    expect(closed.failure, UpdateFailure.noConnection);
+    expect(closed.code, 'Closed');
+  });
+
+  group('describeUpdateError', () {
+    void check(Object e, UpdateFailure failure, String code) {
+      final d = describeUpdateError(e);
+      expect(d.failure, failure, reason: '$e');
+      expect(d.code, code, reason: '$e');
+    }
+
+    test('no connection, with the system error number', () {
+      check(
+        const SocketException(
+          "Failed host lookup: 'api.github.com'",
+          osError: OSError('No address associated with hostname', 7),
+        ),
+        UpdateFailure.noConnection,
+        'DNS 7',
+      );
+      check(
+        const SocketException(
+          'Connection failed',
+          osError: OSError('Network is unreachable', 101),
+        ),
+        UpdateFailure.noConnection,
+        'Network 101',
+      );
+      check(
+        const SocketException('offline'),
+        UpdateFailure.noConnection,
+        'Network',
+      );
+    });
+
+    test('every kind of timeout', () {
+      check(TimeoutException('x'), UpdateFailure.timeout, 'Timeout');
+      // HttpClient.connectionTimeout reports a SocketException.
+      check(
+        const SocketException('HTTP connection timed out after 0:00:10.000000'),
+        UpdateFailure.timeout,
+        'Timeout',
+      );
+      check(
+        const SocketException(
+          'Connection failed',
+          osError: OSError('Connection timed out', 110),
+        ),
+        UpdateFailure.timeout,
+        'Timeout',
+      );
+    });
+
+    test('secure connection, with the certificate problem', () {
+      check(
+        const HandshakeException(
+          'Handshake error in client',
+          OSError(
+            'CERTIFICATE_VERIFY_FAILED: certificate is not yet valid'
+                '(handshake.cc:298)',
+            268435581,
+          ),
+        ),
+        UpdateFailure.secureConnection,
+        'TLS: certificate is not yet valid',
+      );
+      check(
+        const HandshakeException('Connection terminated during handshake'),
+        UpdateFailure.secureConnection,
+        'TLS',
+      );
+    });
+
+    test('HTTP status and rate limit', () {
+      check(
+        const UpdateHttpStatusException(403, rateLimited: true),
+        UpdateFailure.rateLimit,
+        'HTTP 403',
+      );
+      check(
+        const UpdateHttpStatusException(404),
+        UpdateFailure.httpStatus,
+        'HTTP 404',
+      );
+    });
+
+    test('anything else is an unexpected answer', () {
+      for (final e in [
+        const HttpException('response too large'),
+        const FormatException('x'),
+        StateError('x'),
+      ]) {
+        check(e, UpdateFailure.unexpectedAnswer, 'Answer');
+      }
+    });
+  });
+
+  group('checkNow: reason and fallback', () {
+    late FakeFetch api;
+    late int releaseCalls;
+
+    setUp(() {
+      SharedPreferences.setMockInitialValues({});
+      api = FakeFetch(tags(['v0.6.2']));
+      releaseCalls = 0;
+    });
+
+    UpdateChecker checker(
+      Future<SemVer> Function()? release, {
+      Duration total = const Duration(seconds: 5),
+    }) => UpdateChecker(
+      currentVersion: '0.6.1',
+      fetch: api.call,
+      fetchRelease: release == null
+          ? null
+          : () {
+              releaseCalls++;
+              return release();
+            },
+      totalTimeout: total,
+    );
+
+    Future<SemVer> v070() async => const SemVer(0, 7, 0);
+
+    test('API answers: no second request, no failure', () async {
+      final r = await checker(v070).checkNow();
+      expect(r.latest.toString(), '0.6.2');
+      expect(r.failure, isNull);
+      expect(r.code, isNull);
+      expect(releaseCalls, 0);
+    });
+
+    test('API fails: the release page gives and stores the version', () async {
+      final failures = <Object?>[
+        const UpdateHttpStatusException(403, rateLimited: true),
+        const UpdateHttpStatusException(404),
+        const HandshakeException('x'),
+        TimeoutException('x'),
+        const HttpException('response too large'),
+        null, // answered, but without any release tag
+      ];
+      for (final e in failures) {
+        SharedPreferences.setMockInitialValues({});
+        api
+          ..error = e
+          ..body = '[]';
+        final c = checker(v070);
+        final r = await c.checkNow();
+        expect(r.status, UpdateStatus.available, reason: '$e');
+        expect(r.latest.toString(), '0.7.0', reason: '$e');
+        expect(r.failure, isNull, reason: '$e');
+        expect((await c.pendingUpdate()).toString(), '0.7.0', reason: '$e');
+      }
+      expect(releaseCalls, failures.length);
+    });
+
+    test('no connection to the API: the release page is asked too', () async {
+      // E.g. a DNS filter that blocks only api.github.com.
+      api.error = const SocketException(
+        "Failed host lookup: 'api.github.com'",
+        osError: OSError('No address associated with hostname', 7),
+      );
+      final r = await checker(v070).checkNow();
+      expect(r.status, UpdateStatus.available);
+      expect(r.latest.toString(), '0.7.0');
+      expect(r.failure, isNull);
+      expect(releaseCalls, 1);
+    });
+
+    test('offline: both fail, the first reason is reported', () async {
+      api.error = const SocketException(
+        "Failed host lookup: 'api.github.com'",
+        osError: OSError('No address associated with hostname', 7),
+      );
+      final r = await checker(
+        () async => throw const UpdateHttpStatusException(500),
+      ).checkNow();
+      expect(r.status, UpdateStatus.unknown);
+      expect(r.failure, UpdateFailure.noConnection);
+      expect(r.code, 'DNS 7');
+      expect(releaseCalls, 1);
+    });
+
+    test('both fail: the first reason is reported', () async {
+      api.error = const UpdateHttpStatusException(403, rateLimited: true);
+      final r = await checker(
+        () async => throw const SocketException('offline'),
+      ).checkNow();
+      expect(r.status, UpdateStatus.unknown);
+      expect(r.failure, UpdateFailure.rateLimit);
+      expect(r.code, 'HTTP 403');
+      expect(releaseCalls, 1);
+    });
+
+    test('a hanging API ends at the overall limit', () async {
+      final r = await UpdateChecker(
+        currentVersion: '0.6.1',
+        fetch: () => Completer<String>().future,
+        fetchRelease: v070,
+        totalTimeout: const Duration(milliseconds: 50),
+      ).checkNow();
+      expect(r.failure, UpdateFailure.timeout);
+      expect(r.code, 'Timeout');
+    });
+
+    test('a hanging fallback ends too and keeps the first reason', () async {
+      api.error = const UpdateHttpStatusException(500);
+      final r = await checker(
+        () => Completer<SemVer>().future,
+        total: const Duration(milliseconds: 50),
+      ).checkNow();
+      expect(r.failure, UpdateFailure.httpStatus);
+      expect(r.code, 'HTTP 500');
+    });
+
+    test('the automatic check stays silent on every failure', () async {
+      SharedPreferences.setMockInitialValues({UpdateChecker.keyAutoCheck: true});
+      api.error = const UpdateHttpStatusException(500);
+      expect(
+        await checker(() async => throw const FormatException('x')).autoCheck(),
+        isNull,
+      );
+    });
+  });
+
+  group('fetchLatestRelease (local server)', () {
+    late HttpServer server;
+    late List<HttpRequest> seen;
+    late void Function(HttpRequest) handle;
+
+    setUp(() async {
+      seen = [];
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((req) {
+        seen.add(req);
+        handle(req);
+      });
+    });
+    tearDown(() => server.close(force: true));
+
+    Uri url() => Uri.parse('http://127.0.0.1:${server.port}/latest');
+    void Function(HttpRequest) redirect(String to, [int status = 302]) =>
+        (req) => req.response
+          ..statusCode = status
+          ..headers.set('location', to)
+          ..close();
+
+    test('reads Location, does not follow it, sends two headers', () async {
+      handle = redirect(
+        'https://github.com/c4ssiopeia/tortotrack/releases/tag/v0.7.0',
+      );
+      expect((await fetchLatestRelease(uri: url())).toString(), '0.7.0');
+      final names = <String>[];
+      seen.single.headers.forEach((name, _) => names.add(name));
+      expect(names.toSet(), {'accept', 'user-agent', 'host'});
+      expect(seen.single.headers.value('user-agent'), 'tortotrack');
+    });
+
+    test('a foreign target is refused and not requested', () async {
+      handle = redirect('http://127.0.0.1:${server.port}/other');
+      await expectLater(
+        fetchLatestRelease(uri: url()),
+        throwsA(isA<FormatException>()),
+      );
+      expect(seen, hasLength(1));
+    });
+
+    test('no redirect: the status is reported', () async {
+      handle = (req) => req.response
+        ..statusCode = 404
+        ..close();
+      await expectLater(
+        fetchLatestRelease(uri: url()),
+        throwsA(
+          isA<UpdateHttpStatusException>().having(
+            (e) => e.statusCode,
+            'statusCode',
+            404,
+          ),
+        ),
+      );
+    });
+
+    test('times out on a server that never answers', () async {
+      handle = (_) {};
+      await expectLater(
+        fetchLatestRelease(
+          uri: url(),
+          timeout: const Duration(milliseconds: 200),
+        ),
+        throwsA(isA<TimeoutException>()),
+      );
+    });
+  });
+
   group('fetchTagsBody (local server)', () {
     late HttpServer server;
     late List<HttpHeaders> seen;
@@ -257,6 +605,30 @@ void main() {
       expect(seen, hasLength(2));
     });
 
+    test('403/429 count as rate limit only with the limit headers', () async {
+      Future<bool> limited(int status, Map<String, String> headers) async {
+        handle = (req) {
+          headers.forEach(req.response.headers.set);
+          req.response
+            ..statusCode = status
+            ..close();
+        };
+        try {
+          await fetchTagsBody(uri: url());
+        } on UpdateHttpStatusException catch (e) {
+          expect(e.statusCode, status);
+          return e.rateLimited;
+        }
+        fail('no exception');
+      }
+
+      expect(await limited(403, {'x-ratelimit-remaining': '0'}), isTrue);
+      expect(await limited(429, {'retry-after': '60'}), isTrue);
+      expect(await limited(403, {'x-ratelimit-remaining': '12'}), isFalse);
+      expect(await limited(403, {}), isFalse);
+      expect(await limited(404, {'x-ratelimit-remaining': '0'}), isFalse);
+    });
+
     test('responses above the cap fail', () async {
       handle = (req) => req.response
         ..write('x' * 2000)
@@ -298,7 +670,9 @@ void main() {
       expect(updateTagsUri.path, '/repos/c4ssiopeia/tortotrack/tags');
       expect(releasesUrl,
           'https://github.com/c4ssiopeia/tortotrack/releases/latest');
+      expect(latestReleaseUri, Uri.parse(releasesUrl));
       expect(updateTimeout, const Duration(seconds: 10));
+      expect(updateTotalTimeout, const Duration(seconds: 15));
       expect(maxResponseBytes, 64 * 1024);
       expect(autoCheckInterval, const Duration(hours: 24));
     });

@@ -29,9 +29,20 @@ enum TallyKind {
 bool isOverLimit(int count, int? limit, {TallyKind kind = TallyKind.limit}) =>
     kind == TallyKind.limit && limit != null && count > limit;
 
+/// True when [count] keeps a daily [limit]; 0 is as good as using it up.
+/// Only meaningful on a logged day (see [isDayLogged]). Goals and "just count"
+/// have no limit to keep.
+bool isWithinLimit(int count, int? limit, TallyKind kind) =>
+    kind == TallyKind.limit && limit != null && count <= limit;
+
 /// True when [count] has reached the daily [number] of a goal.
 bool isGoalReached(int count, int? number, TallyKind kind) =>
     kind == TallyKind.goal && number != null && count >= number;
+
+/// True when [count] is still below the daily [number] of a goal. Like
+/// [isWithinLimit] only meaningful on a logged day.
+bool isBelowGoal(int count, int? number, TallyKind kind) =>
+    kind == TallyKind.goal && number != null && count < number;
 
 /// One row of the `categories` table.
 class TallyCategory {
@@ -114,9 +125,7 @@ class TallyEntry {
   bool get overLimit => isOverLimit(count, limitAtDay, kind: kindAtDay);
 
   /// The category was a goal that day and the count did not reach it.
-  bool get missedGoal =>
-      kindAtDay == TallyKind.goal &&
-      !isGoalReached(count, limitAtDay, kindAtDay);
+  bool get missedGoal => isBelowGoal(count, limitAtDay, kindAtDay);
 
   factory TallyEntry.fromRow(Map<String, Object?> row) => TallyEntry(
         date: row['date'] as String,

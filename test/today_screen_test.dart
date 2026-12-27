@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart' show TextTreeRenderer;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_test/flutter_test.dart' as flutter_test;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tortotrack/database/database.dart';
 import 'package:tortotrack/database/weight_entry.dart';
 import 'package:tortotrack/main.dart';
@@ -11,6 +13,7 @@ import 'package:tortotrack/src/energy_prefs.dart';
 import 'package:tortotrack/pages/today_screen.dart';
 import 'package:tortotrack/src/theme.dart';
 import 'package:tortotrack/widgets/category_sheet.dart';
+import 'package:tortotrack/widgets/day_sheet.dart';
 import 'package:tortotrack/widgets/step_button.dart';
 import 'package:tortotrack/widgets/tally_row.dart';
 import 'package:tortotrack/widgets/turtle_shell.dart';
@@ -90,18 +93,20 @@ void main() {
     });
 
     testWidgets('over limit: colour + number, no dialog', (tester) async {
+      await loadAppFonts(); // the box font leaves room for a bar only
       await pumpToday(tester);
       final nuts = await cat(1);
       final c = TortoColors.light;
       await tester.tap(find.byKey(Key('tallyPlus-${nuts.id}')));
       await tester.pumpAndSettle();
       expect(find.text('1 of 1 × 25 g'), findsOneWidget);
-      expect(labelColor(tester, nuts.id), c.textMuted);
+      expect(labelColor(tester, nuts.id), c.towardGoal);
 
       await tester.tap(find.byKey(Key('tallyPlus-${nuts.id}')));
       await tester.pumpAndSettle();
       expect(find.text('2 of 1 × 25 g'), findsOneWidget);
       expect(labelColor(tester, nuts.id), c.link);
+      expect(find.byKey(Key('tallyCheck-${nuts.id}')), findsNothing);
       expect(find.byType(Dialog), findsNothing);
       expect(find.byType(BottomSheet), findsNothing);
       // Second dot is drawn in the over-limit colour.
@@ -132,12 +137,24 @@ void main() {
       expect(isOverLimit(0, 0), isFalse);
       expect(isOverLimit(1, 0), isTrue);
       expect(tallyDots(1, 3),
-          [TallyDot.inLimit, TallyDot.empty, TallyDot.empty]);
-      expect(tallyDots(2, 1), [TallyDot.inLimit, TallyDot.overLimit]);
-      expect(tallyDots(2, null), [TallyDot.inLimit, TallyDot.inLimit]);
+          [TallyDot.used, TallyDot.free, TallyDot.free]);
+      expect(tallyDots(3, 3), everyElement(TallyDot.used));
+      expect(tallyDots(2, 1), [TallyDot.used, TallyDot.overLimit]);
+      expect(tallyDots(2, null, kind: TallyKind.count),
+          [TallyDot.used, TallyDot.used]);
+      expect(tallyDots(1, 2, kind: TallyKind.goal),
+          [TallyDot.used, TallyDot.missing]);
+      expect(tallyDots(0, 2, kind: TallyKind.goal, dayLogged: false),
+          [TallyDot.free, TallyDot.free]);
       expect(tallyDots(50, 1).length, 50); // drawn as one bar, see below
       expect(tallyDots(4, 3, kind: TallyKind.goal),
-          everyElement(TallyDot.inLimit));
+          everyElement(TallyDot.used));
+      expect(isWithinLimit(0, 0, TallyKind.limit), isTrue);
+      expect(isWithinLimit(0, 3, TallyKind.limit), isTrue);
+      expect(isWithinLimit(3, 3, TallyKind.limit), isTrue);
+      expect(isWithinLimit(4, 3, TallyKind.limit), isFalse);
+      expect(isWithinLimit(1, 3, TallyKind.goal), isFalse);
+      expect(isWithinLimit(1, null, TallyKind.count), isFalse);
       expect(isOverLimit(2, 1), isTrue);
       expect(isOverLimit(1, 1), isFalse);
       expect(isOverLimit(9, null), isFalse);
@@ -146,10 +163,15 @@ void main() {
       expect(isGoalReached(2, 2, TallyKind.goal), isTrue);
       expect(isGoalReached(3, 2, TallyKind.goal), isTrue);
       expect(isGoalReached(2, 2, TallyKind.limit), isFalse);
+      expect(isBelowGoal(0, 2, TallyKind.goal), isTrue);
+      expect(isBelowGoal(1, 2, TallyKind.goal), isTrue);
+      expect(isBelowGoal(2, 2, TallyKind.goal), isFalse);
+      expect(isBelowGoal(0, 2, TallyKind.limit), isFalse);
+      expect(isBelowGoal(0, null, TallyKind.count), isFalse);
       expect(isGoalReached(2, null, TallyKind.count), isFalse);
     });
 
-    testWidgets('goal: neutral below, green with a check from the goal on',
+    testWidgets('goal: red below on a logged day, green with a check from the goal on',
         (tester) async {
       final id = await db.addCategory(
           name: 'Fruit', unit: '1 piece', dailyLimit: 2, kind: TallyKind.goal);
@@ -157,7 +179,8 @@ void main() {
       final handle = tester.ensureSemantics();
       final c = TortoColors.light;
       final check = find.byKey(Key('tallyCheck-$id'));
-      Future<void> expectRow(String text, Color color, bool reached) async {
+      Future<void> expectRow(String text, Color color, bool reached,
+          {String? spoken}) async {
         expect(find.text(text), findsOneWidget);
         expect(labelColor(tester, id), color, reason: text);
         expect(check, reached ? findsOneWidget : findsNothing, reason: text);
@@ -165,25 +188,456 @@ void main() {
             tester
                 .getSemantics(find.bySemanticsLabel('Edit Fruit'))
                 .value,
-            reached ? '$text, goal reached' : text);
+            spoken == null ? text : '$text, $spoken');
         await tester.tap(find.byKey(Key('tallyPlus-$id')));
         await tester.pumpAndSettle();
       }
 
-      await expectRow('0 of 2 × 1 piece', c.textMuted, false);
-      await expectRow('1 of 2 × 1 piece', c.textMuted, false);
-      await expectRow('2 of 2 × 1 piece', c.towardGoal, true);
-      await expectRow('3 of 2 × 1 piece', c.towardGoal, true);
+      await expectRow('0 of 2 × 1 piece', c.towardGoal, false); // not logged
+      await expectRow('1 of 2 × 1 piece', c.link, false, spoken: 'below goal');
+      await expectRow('2 of 2 × 1 piece', c.towardGoal, true,
+          spoken: 'goal reached');
+      await expectRow('3 of 2 × 1 piece', c.towardGoal, true,
+          spoken: 'goal reached');
       expect(find.textContaining('at least'), findsNothing);
       handle.dispose();
     });
 
-    testWidgets('a limit that is exactly used gets no check', (tester) async {
-      final nuts = await cat(1);
+    testWidgets('limit: green up to the number, check only when exactly full',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      Future<(Color, bool, String)> look(int count, int limit,
+          {bool dayLogged = true}) async {
+        await tester.pumpWidget(MaterialApp(
+          theme: buildTheme(Brightness.light),
+          home: Scaffold(
+            body: TallyRow(
+              category: TallyCategory(
+                  id: 1, name: 'Oil', unit: '1 tbsp', dailyLimit: limit,
+                  sortOrder: 0, archived: false),
+              count: count,
+              dayLogged: dayLogged,
+              onEdit: () {},
+              onAdd: () {},
+              onRemove: () {},
+            ),
+          ),
+        ));
+        await tester.pumpAndSettle();
+        return (
+          labelColor(tester, 1),
+          find.byKey(const Key('tallyCheck-1')).evaluate().isNotEmpty,
+          tester.getSemantics(find.bySemanticsLabel('Edit Oil')).value,
+        );
+      }
+
+      final c = TortoColors.light;
+      for (final (count, limit, check) in [
+        (0, 3, false),
+        (2, 3, false),
+        (3, 3, true),
+        (0, 1, false),
+        (1, 1, true),
+        (0, 0, true),
+      ]) {
+        expect(await look(count, limit), (
+          c.towardGoal,
+          check,
+          '$count of $limit × 1 tbsp, within limit',
+        ));
+      }
+      expect(await look(4, 3), (c.link, false, '4 of 3 × 1 tbsp, over limit'));
+      for (final limit in [3, 0]) {
+        expect(await look(0, limit, dayLogged: false),
+            (c.towardGoal, false, '0 of $limit × 1 tbsp'));
+      }
+      handle.dispose();
+    });
+
+    testWidgets('dots: used filled, room left outlined green, missing red',
+        (tester) async {
+      await loadAppFonts(); // the box font leaves room for a bar only
+      final c = TortoColors.light;
+      final oil = await cat(0);
+      final fruit = await db.addCategory(
+          name: 'Fruit', dailyLimit: 3, kind: TallyKind.goal);
       await pumpToday(tester);
-      await tester.tap(find.byKey(Key('tallyPlus-${nuts.id}')));
+      Future<void> expectDots(int id, List<Color?> fill, List<Color?> border) async {
+        final dots = tester
+            .widgetList<Container>(find.descendant(
+                of: find.byKey(Key('tallyEdit-$id')),
+                matching: find.byType(Container)))
+            .map((w) => w.decoration! as BoxDecoration)
+            .toList();
+        expect(dots.map((d) => d.color), fill);
+        expect(dots.map((d) => d.border?.top.color), border);
+      }
+
+      final green = c.tallyInLimit;
+      // Nothing logged yet: nothing is missing either.
+      await expectDots(fruit, [null, null, null], [green, green, green]);
+      for (final id in [oil.id, oil.id, fruit, fruit]) {
+        await db.incrementTally(fixedToday, id);
+      }
       await tester.pumpAndSettle();
-      expect(find.byKey(Key('tallyCheck-${nuts.id}')), findsNothing);
+      await expectDots(oil.id, [green, green, null], [null, null, green]);
+      await expectDots(
+          fruit, [green, green, null], [null, null, c.tallyOverLimit]);
+    });
+
+    testWidgets('just count: neutral label, no check', (tester) async {
+      final id = await db.addCategory(name: 'Coffee', dailyLimit: null);
+      await db.incrementTally(fixedToday, id);
+      await pumpToday(tester);
+      expect(labelColor(tester, id), TortoColors.light.textMuted);
+      expect(find.byKey(Key('tallyCheck-$id')), findsNothing);
+    });
+
+    /// Parts of the bar in the row of category [id] as (width, colour), and
+    /// the colour of its outline; `null` if the row has no bar.
+    (List<(double, Color)>, Color?)? barOf(WidgetTester tester, int id) {
+      final bar = find.descendant(
+          of: find.byKey(Key('tallyEdit-$id')),
+          matching: find.byKey(const Key('tallyBar')));
+      if (bar.evaluate().isEmpty) return null;
+      Finder inBar(Type t) =>
+          find.descendant(of: bar, matching: find.byType(t));
+      final box = tester.widget<DecoratedBox>(inBar(DecoratedBox).first);
+      return (
+        [
+          for (final e in inBar(ColoredBox).evaluate())
+            (e.size!.width, (e.widget as ColoredBox).color),
+        ],
+        (box.decoration as BoxDecoration).border?.top.color,
+      );
+    }
+
+    testWidgets('bar: same colours in proportion, outline only for free slots',
+        (tester) async {
+      final c = TortoColors.light;
+      final green = c.tallyInLimit;
+      final red = c.tallyOverLimit;
+      const none = Colors.transparent;
+      Future<void> expectBar(int count, int number, TallyKind kind,
+          List<(double, Color)> parts, Color? outline) async {
+        await tester.pumpWidget(MaterialApp(
+          theme: buildTheme(Brightness.light),
+          home: Scaffold(
+            body: TallyRow(
+              category: TallyCategory(
+                  id: 1, name: 'Water', unit: '', dailyLimit: number,
+                  kind: kind, sortOrder: 0, archived: false),
+              count: count,
+              dayLogged: true,
+              onEdit: () {},
+              onAdd: () {},
+              onRemove: () {},
+            ),
+          ),
+        ));
+        await tester.pumpAndSettle();
+        final (gotParts, gotOutline) = barOf(tester, 1)!;
+        final reason = '$count of $number $kind';
+        expect(gotParts.map((p) => p.$2), parts.map((p) => p.$2),
+            reason: reason);
+        for (final (i, p) in parts.indexed) {
+          expect(gotParts[i].$1, moreOrLessEquals(p.$1), reason: reason);
+        }
+        expect(gotOutline, outline, reason: reason);
+      }
+
+      // The bar is 72 px wide.
+      await expectBar(5, 12, TallyKind.limit, [(30, green), (42, none)], green);
+      await expectBar(5, 12, TallyKind.goal, [(30, green), (42, none)], red);
+      for (final kind in [TallyKind.limit, TallyKind.goal]) {
+        await expectBar(12, 12, kind, [(72, green)], null);
+      }
+      await expectBar(15, 3, TallyKind.limit,
+          [(72 * 3 / 15, green), (72 * 12 / 15, red)], null);
+      await expectBar(15, 3, TallyKind.goal, [(72, green)], null);
+      await expectBar(15, 0, TallyKind.limit, [(72, red)], null);
+      // A small part keeps a visible width.
+      await expectBar(21, 20, TallyKind.limit, [(64, green), (8, red)], null);
+      await expectBar(42, 3, TallyKind.limit, [(8, green), (64, red)], null);
+      await expectBar(19, 20, TallyKind.goal, [(64, green), (8, none)], red);
+    });
+
+    Widget screenApp(String screen) => screen == 'Today'
+        ? todayApp(db)
+        : MaterialApp(
+            theme: buildTheme(Brightness.light),
+            home: Scaffold(
+                body:
+                    DaySheet(database: db, day: fixedNow, today: fixedNow)));
+
+    for (final (screen, width, scale) in [
+      for (final screen in ['Today', 'day sheet'])
+        for (final (width, scale) in [(320.0, 1.0), (320.0, 2.0), (390.0, 1.0)])
+          (screen, width, scale),
+    ]) {
+      testWidgets('up to 42 tallies at $width dp: $screen, text × $scale',
+          (tester) async {
+        await loadAppFonts();
+        final rows = <(int, int, int?, TallyKind)>[];
+        for (final (count, number, kind) in [
+          (42, 3, TallyKind.limit),
+          (20, 20, TallyKind.limit),
+          (21, 20, TallyKind.limit),
+          (42, 20, TallyKind.limit),
+          (5, 20, TallyKind.goal),
+          (20, 20, TallyKind.goal),
+          (42, 20, TallyKind.goal),
+          (42, null, TallyKind.count),
+        ]) {
+          final id = await db.addCategory(
+              name: 'Row ${rows.length}', unit: '250 ml',
+              dailyLimit: number, kind: kind);
+          for (var i = 0; i < count; i++) {
+            await db.incrementTally(fixedToday, id);
+          }
+          rows.add((id, count, number, kind));
+        }
+        tester.view.physicalSize = Size(width, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        // The turtle's fixed panel is too low for text × 2; that is not about
+        // the rows, so only its message is left out.
+        final errors = <String>[];
+        final report = FlutterError.onError;
+        FlutterError.onError = (d) =>
+            errors.add(TextTreeRenderer().render(d.toDiagnosticsNode()));
+        await tester.pumpWidget(screenApp(screen));
+        await tester.pumpAndSettle();
+        FlutterError.onError = report;
+        expect(errors.where((e) => !e.contains('TurtleShell')), isEmpty);
+
+        final c = TortoColors.light;
+        for (final (id, count, number, kind) in rows) {
+          final reason = '$count of $number $kind';
+          final label = find.byKey(Key('tallyLabel-$id'));
+          expect(tester.widget<Text>(label).data,
+              number == null ? '42 × 250 ml · no limit' : '$count of $number × 250 ml');
+          expect(
+              tester
+                  .renderObject<RenderParagraph>(find.descendant(
+                      of: label, matching: find.byType(RichText)))
+                  .didExceedMaxLines,
+              isFalse,
+              reason: reason);
+          final over = isOverLimit(count, number, kind: kind);
+          final below = isBelowGoal(count, number, kind);
+          expect(
+              labelColor(tester, id),
+              over || below
+                  ? c.link
+                  : (number == null ? c.textMuted : c.towardGoal),
+              reason: reason);
+          expect(
+              find.byKey(Key('tallyCheck-$id')),
+              count == 20 || (kind == TallyKind.goal && count > 20)
+                  ? findsOneWidget
+                  : findsNothing,
+              reason: reason);
+          final bar = barOf(tester, id);
+          if (width == 390) expect(bar, isNotNull, reason: reason);
+          if (bar == null) continue; // no room beside the label
+          final (parts, outline) = bar;
+          expect(parts.any((p) => p.$2 == c.tallyOverLimit && p.$1 >= 8), over,
+              reason: reason);
+          expect(outline, below ? c.tallyOverLimit : null, reason: reason);
+        }
+      });
+    }
+
+    for (final screen in ['Today', 'day sheet']) {
+      testWidgets('+ is disabled from 42 tallies on: $screen', (tester) async {
+        final handle = tester.ensureSemantics();
+        phoneView(tester);
+        final oil = await cat(0);
+        final nuts = await cat(1);
+        for (var i = 0; i < 41; i++) {
+          await db.incrementTally(fixedToday, oil.id);
+        }
+        // Data of an older version, which allowed 99.
+        final raw = await databaseFactoryFfiNoIsolate
+            .openDatabase(inMemoryDatabasePath); // same instance as [db]
+        await raw.insert('tally_entries', {
+          'date': fixedToday, 'category_id': nuts.id, 'count': 50,
+          'limit_at_day': 1,
+        });
+        await tester.pumpWidget(screenApp(screen));
+        await tester.pumpAndSettle();
+
+        Finder plus(TallyCategory c) => find.byKey(Key('tallyPlus-${c.id}'));
+        void expectPlus(TallyCategory c, String text, bool enabled) {
+          expect(find.textContaining(text), findsOneWidget);
+          expect(tester.widget<StepButton>(plus(c)).onPressed != null, enabled);
+          expect(
+              tester.getSemantics(
+                  find.bySemanticsLabel('${c.name}: add tally')),
+              isSemantics(
+                  isButton: true, hasEnabledState: true, isEnabled: enabled));
+        }
+
+        expectPlus(oil, '41 of 3', true);
+        expectPlus(nuts, '50 of 1', false);
+        final active = tester.widget<StepButton>(plus(oil));
+        final off = tester.widget<StepButton>(plus(nuts));
+        expect(off.background, isNot(active.background));
+        expect(off.foreground, isNot(active.foreground));
+
+        await tester.tap(plus(oil));
+        await tester.pumpAndSettle();
+        expectPlus(oil, '42 of 3', false);
+        await tester.tap(plus(oil));
+        await tester.tap(plus(nuts));
+        await tester.pumpAndSettle();
+        expectPlus(oil, '42 of 3', false);
+        expectPlus(nuts, '50 of 1', false);
+        expect(find.byType(SnackBar), findsNothing);
+
+        await tester.tap(find.byKey(Key('tallyMinus-${oil.id}')));
+        await tester.tap(find.byKey(Key('tallyMinus-${nuts.id}')));
+        await tester.pumpAndSettle();
+        expectPlus(oil, '41 of 3', true);
+        expectPlus(nuts, '49 of 1', false);
+        handle.dispose();
+      });
+    }
+
+    testWidgets('the check never turns dots into a bar', (tester) async {
+      await loadAppFonts();
+      phoneView(tester); // 390 dp
+      for (final kind in [TallyKind.limit, TallyKind.goal]) {
+        for (var number = 5; number <= 9; number++) {
+          final barAt = <int, bool>{};
+          for (var count = 0; count <= number; count++) {
+            await tester.pumpWidget(MaterialApp(
+              theme: buildTheme(Brightness.light),
+              home: Scaffold(
+                body: Padding(
+                  padding: const EdgeInsets.fromLTRB(36, 0, 29, 0), // as Today
+                  child: TallyRow(
+                    category: TallyCategory(
+                        id: 1, name: 'Oil', unit: '1 tbsp', dailyLimit: number,
+                        kind: kind, sortOrder: 0, archived: false),
+                    count: count,
+                    dayLogged: true,
+                    onEdit: () {},
+                    onAdd: () {},
+                    onRemove: () {},
+                  ),
+                ),
+              ),
+            ));
+            barAt[count] = barOf(tester, 1) != null;
+          }
+          expect(find.byKey(const Key('tallyCheck-1')), findsOneWidget);
+          expect(barAt.values.toSet(), hasLength(1),
+              reason: '${kind.name} $number: $barAt');
+        }
+      }
+    });
+
+    for (final (width, scale) in [
+      for (final width in [320.0, 390.0])
+        for (final scale in [1.0, 2.0]) (width, scale),
+    ]) {
+      testWidgets('row height never jumps, unit never cut: $width × $scale',
+          (tester) async {
+        await loadAppFonts();
+        tester.view.physicalSize = Size(width, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        for (final (name, unit, number, kind) in [
+          ('Nuts', '25 g', 1, TallyKind.limit),
+          ('Nuts', '25 g', 1, TallyKind.goal),
+          ('Oil', '1 tbsp', 3, TallyKind.limit),
+          ('Fruit', '1 piece', 3, TallyKind.goal),
+          ('Alcohol', '500 ml beer', 0, TallyKind.limit),
+          ('Longest', '500 ml beers', 2, TallyKind.limit),
+          // Just fits with a "1", not with a "0" (320 × 1.0, 390 × 2.0).
+          ('Ten', '500 ml beers', 10, TallyKind.goal),
+          ('Ten', '250 ml', 10, TallyKind.goal),
+        ]) {
+          final heights = <double>[];
+          final wrapWidths = <double>{};
+          for (final count in [0, 1, 2, 3, 9, 10, 11]) {
+            await tester.pumpWidget(MaterialApp(
+              theme: buildTheme(Brightness.light),
+              home: MediaQuery(
+                data: MediaQueryData(
+                    size: Size(width, 844),
+                    textScaler: TextScaler.linear(scale)),
+                child: Scaffold(
+                  body: SingleChildScrollView( // free height, as Today
+                    padding: const EdgeInsets.fromLTRB(36, 0, 29, 0),
+                    child: TallyRow(
+                      category: TallyCategory(
+                          id: 1, name: name, unit: unit, dailyLimit: number,
+                          kind: kind, sortOrder: 0, archived: false),
+                      count: count,
+                      dayLogged: true,
+                      onEdit: () {},
+                      onAdd: () {},
+                      onRemove: () {},
+                    ),
+                  ),
+                ),
+              ),
+            ));
+            final reason = '$count of $number × $unit $kind';
+            expect(tester.takeException(), isNull, reason: reason);
+            expect(tester.getSize(find.byType(TallyRow)).width, width - 65);
+            heights.add(tester.getSize(find.byType(TallyRow)).height);
+            final text = tester.renderObject<RenderParagraph>(find.descendant(
+                of: find.byKey(const Key('tallyLabel-1')),
+                matching: find.byType(RichText)));
+            expect(text.didExceedMaxLines, isFalse, reason: reason);
+            wrapWidths.add(text.constraints.maxWidth);
+          }
+          expect(heights.toSet(), hasLength(1), reason: '$name: $heights');
+          // No dots beside the label here: the check alone could rewrap it.
+          if (width == 320 && scale == 2) {
+            expect(wrapWidths, hasLength(1), reason: '$name: $wrapWidths');
+          }
+        }
+      });
+    }
+
+    testWidgets('rows follow the first and last entry of the day',
+        (tester) async {
+      await db.upsertEntry('2026-12-25', 81.5); // yesterday does not count
+      final alcohol = await db.addCategory(name: 'Alcohol', dailyLimit: 0);
+      final fruit = await db.addCategory(
+          name: 'Fruit', dailyLimit: 3, kind: TallyKind.goal);
+      await pumpToday(tester);
+      final oil = await cat(0);
+      void expectLogged(bool logged) {
+        final c = TortoColors.light;
+        expect(find.byKey(Key('tallyCheck-$alcohol')),
+            logged ? findsOneWidget : findsNothing);
+        expect(labelColor(tester, fruit), logged ? c.link : c.towardGoal);
+        expect(find.byKey(Key('tallyCheck-$fruit')), findsNothing);
+        expect(labelColor(tester, oil.id), c.towardGoal);
+      }
+
+      expectLogged(false);
+      await tester.tap(find.byKey(Key('tallyPlus-${oil.id}')));
+      await tester.pumpAndSettle();
+      expectLogged(true);
+      await tester.tap(find.byKey(Key('tallyMinus-${oil.id}')));
+      await tester.pumpAndSettle();
+      expectLogged(false);
+
+      await tester.tap(find.bySemanticsLabel('Raise weight by 0.05 kg'));
+      await tester.pumpAndSettle();
+      expectLogged(true);
+      await db.deleteEntry(fixedToday);
+      await tester.pumpAndSettle();
+      expectLogged(false);
     });
 
     testWidgets('20 tallies fit at 320 dp and with large text',
@@ -221,6 +675,7 @@ void main() {
                       TallyRow(
                           category: c,
                           count: 20,
+                          dayLogged: true,
                           onEdit: () {},
                           onAdd: () {},
                           onRemove: () {}),

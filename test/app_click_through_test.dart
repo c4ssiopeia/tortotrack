@@ -230,7 +230,7 @@ void main() {
 
     await tap(tester, find.byKey(Key('tallyPlus-${nuts.id}')));
     expect(find.text('1 of 1 × 25 g'), findsOneWidget);
-    expect(labelColor(tester, nuts.id), TortoColors.light.textMuted);
+    expect(labelColor(tester, nuts.id), TortoColors.light.towardGoal);
     await tap(tester, find.byKey(Key('tallyPlus-${nuts.id}')));
     expect(find.text('2 of 1 × 25 g'), findsOneWidget);
     expect(labelColor(tester, nuts.id), TortoColors.light.link,
@@ -240,7 +240,7 @@ void main() {
 
     await tap(tester, find.byKey(Key('tallyMinus-${nuts.id}')));
     expect(find.text('1 of 1 × 25 g'), findsOneWidget);
-    expect(labelColor(tester, nuts.id), TortoColors.light.textMuted);
+    expect(labelColor(tester, nuts.id), TortoColors.light.towardGoal);
     final saved = await appDb.getTalliesForDate('2026-12-26');
     expect({for (final t in saved) t.categoryId: t.count},
         {oil.id: 1, nuts.id: 1});

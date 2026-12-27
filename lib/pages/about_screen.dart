@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import '../src/theme.dart';
 import '../src/update_check.dart';
 import 'why_screen.dart';
@@ -13,7 +16,7 @@ import 'why_screen.dart';
 /// `version:` line in pubspec.yaml (without the `+build` part) — update both
 /// together when releasing. Hard-coded instead of read via a plugin such as
 /// package_info_plus to avoid a new dependency for one string.
-const String appVersion = '0.7.0';
+const String appVersion = '0.7.1';
 
 /// Public source repository.
 const String sourceUrl = 'https://github.com/c4ssiopeia/tortotrack';
@@ -44,7 +47,22 @@ const String updatePrivacyText =
 String updateResultText(UpdateResult r) => switch (r.status) {
   UpdateStatus.upToDate => 'Up to date: v$appVersion is the latest version.',
   UpdateStatus.available => 'tortotrack v${r.latest} is available.',
-  UpdateStatus.unknown => "Couldn't check. Try again later.",
+  UpdateStatus.unknown => switch (r.failure) {
+    UpdateFailure.noConnection =>
+      'No connection to GitHub. Check your internet and try again.',
+    UpdateFailure.timeout =>
+      'GitHub took too long to answer. Try again later.',
+    UpdateFailure.rateLimit =>
+      "GitHub's hourly limit is reached, so try again in an hour.",
+    UpdateFailure.secureConnection =>
+      "The secure connection to GitHub failed, so check your phone's date and "
+          'time.',
+    UpdateFailure.httpStatus =>
+      'GitHub answered with an error. Try again later.',
+    UpdateFailure.unexpectedAnswer =>
+      'GitHub sent an unexpected answer. Try again later.',
+    null => "Couldn't check. Try again later.",
+  },
 };
 
 class AboutScreen extends StatefulWidget {
@@ -64,6 +82,7 @@ class _AboutScreenState extends State<AboutScreen> {
   bool _autoCheck = UpdateChecker.autoCheckDefault;
   bool _checking = false;
   UpdateResult? _result;
+  final _resultKey = GlobalKey();
 
   @override
   void initState() {
@@ -97,6 +116,33 @@ class _AboutScreenState extends State<AboutScreen> {
       _checking = false;
       _result = r;
     });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _revealResult());
+  }
+
+  /// Scrolls down just far enough to show the whole result above the system
+  /// navigation bar; does nothing if it is visible already.
+  ///
+  /// Moves only this page: `Scrollable.ensureVisible` would also move the
+  /// tab view around it and pull back a user who has switched tabs meanwhile.
+  void _revealResult() {
+    final target = _resultKey.currentContext;
+    final box = target?.findRenderObject();
+    if (target == null || box == null) return;
+    final position = Scrollable.of(target).position;
+    final needed =
+        RenderAbstractViewport.of(box).getOffsetToReveal(box, 1).offset +
+        MediaQuery.paddingOf(target).bottom;
+    final offset = math.min(needed, position.maxScrollExtent);
+    if (offset <= position.pixels) return;
+    if (MediaQuery.disableAnimationsOf(target)) {
+      position.jumpTo(offset);
+    } else {
+      position.animateTo(
+        offset,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    }
   }
 
   @override
@@ -225,6 +271,7 @@ class _AboutScreenState extends State<AboutScreen> {
         ),
         if (r != null)
           Padding(
+            key: _resultKey,
             padding: const EdgeInsets.only(bottom: 12),
             child: Semantics(
               liveRegion: true,
@@ -243,6 +290,16 @@ class _AboutScreenState extends State<AboutScreen> {
                       ),
                     ),
                   ),
+                  if (r.code case final code?)
+                    Text(
+                      'Code: $code',
+                      key: const Key('updateResultCode'),
+                      style: TextStyle(
+                        fontSize: 14,
+                        height: 20 / 14,
+                        color: c.textMuted,
+                      ),
+                    ),
                   if (r.status == UpdateStatus.available)
                     ExternalLink('Download', releasesUrl),
                 ],

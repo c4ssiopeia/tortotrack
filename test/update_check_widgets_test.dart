@@ -3,6 +3,7 @@
 // a fake fetcher, so nothing reaches the network.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +15,7 @@ import 'package:tortotrack/pages/why_screen.dart';
 import 'package:tortotrack/src/theme.dart';
 import 'package:tortotrack/src/update_check.dart';
 
+import 'golden_fonts.dart';
 import 'today_test_utils.dart';
 
 String _tags(List<String> names) =>
@@ -183,12 +185,198 @@ void main() {
       expect(find.text('Download'), findsNothing);
     });
 
-    testWidgets("button: couldn't check", (tester) async {
-      await pumpAbout(tester, checker('nonsense'));
+    testWidgets('button: one plain sentence and a code per failure', (
+      tester,
+    ) async {
+      final cases = <(Object, String, String)>[
+        (
+          const SocketException(
+            "Failed host lookup: 'api.github.com'",
+            osError: OSError('No address associated with hostname', 7),
+          ),
+          'No connection to GitHub. Check your internet and try again.',
+          'Code: DNS 7',
+        ),
+        (
+          TimeoutException('x'),
+          'GitHub took too long to answer. Try again later.',
+          'Code: Timeout',
+        ),
+        (
+          const UpdateHttpStatusException(403, rateLimited: true),
+          "GitHub's hourly limit is reached, so try again in an hour.",
+          'Code: HTTP 403',
+        ),
+        (
+          const HandshakeException('x'),
+          "The secure connection to GitHub failed, so check your phone's date "
+              'and time.',
+          'Code: TLS',
+        ),
+        (
+          const UpdateHttpStatusException(500),
+          'GitHub answered with an error. Try again later.',
+          'Code: HTTP 500',
+        ),
+        (
+          const FormatException('x'),
+          'GitHub sent an unexpected answer. Try again later.',
+          'Code: Answer',
+        ),
+      ];
+      for (final (error, text, code) in cases) {
+        await tester.pumpWidget(const SizedBox());
+        await pumpAbout(
+          tester,
+          UpdateChecker(
+            currentVersion: '0.6.1',
+            fetch: () async => throw error,
+          ),
+        );
+        await tester.tap(find.byKey(const Key('updateCheckNow')));
+        await tester.pumpAndSettle();
+        expect(result(tester), text);
+        expect(
+          tester.widget<Text>(find.byKey(const Key('updateResultCode'))).data,
+          code,
+        );
+        expect(find.text('Check for updates'), findsOneWidget);
+        expect(find.text('Download'), findsNothing);
+      }
+    });
+
+    testWidgets('button: no code line when the check worked', (tester) async {
+      await pumpAbout(tester, checker(_tags(['v0.6.1'])));
       await tester.tap(find.byKey(const Key('updateCheckNow')));
       await tester.pumpAndSettle();
-      expect(result(tester), "Couldn't check. Try again later.");
-      expect(find.text('Check for updates'), findsOneWidget);
+      expect(find.byKey(const Key('updateResultCode')), findsNothing);
+    });
+
+    group('result below the fold', () {
+      const inset = 48.0; // system navigation bar
+
+      // Real glyph widths; the square test font overflows at double size.
+      setUpAll(loadAppFonts);
+
+      Future<void> pumpSmall(
+        WidgetTester tester, {
+        required Future<String> Function() fetch,
+        double height = 640,
+        double textScale = 1,
+        bool reduceMotion = false,
+        TabController? tabs,
+      }) async {
+        tester.view.physicalSize = Size(360, height);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final about = AboutScreen(
+          updateChecker: UpdateChecker(currentVersion: '0.6.1', fetch: fetch),
+        );
+        await tester.pumpWidget(MaterialApp(
+          theme: buildTheme(Brightness.light),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(textScale),
+              padding: const EdgeInsets.only(bottom: inset),
+              disableAnimations: reduceMotion,
+            ),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: tabs == null
+                ? about
+                : TabBarView(
+                    controller: tabs,
+                    children: [const Text('other tab'), about],
+                  ),
+          ),
+        ));
+        await tester.pumpAndSettle();
+      }
+
+      ScrollPosition page(WidgetTester tester) => Scrollable.of(
+        tester.element(find.byKey(const Key('updateCheckNow'))),
+      ).position;
+
+      /// Puts the button at the lower edge, so the result starts hidden.
+      Future<void> buttonAtBottom(WidgetTester tester, double height) async {
+        final button = find.byKey(const Key('updateCheckNow'));
+        final pos = page(tester);
+        pos.jumpTo(
+          pos.pixels + tester.getBottomLeft(button).dy - (height - inset),
+        );
+        await tester.pump();
+      }
+
+      Future<String> rateLimited() async =>
+          throw const UpdateHttpStatusException(403, rateLimited: true);
+
+      for (final scale in [1.0, 2.0]) {
+        testWidgets('is scrolled into view, text x$scale', (tester) async {
+          await pumpSmall(tester, fetch: rateLimited, textScale: scale);
+          await buttonAtBottom(tester, 640);
+          await tester.tap(find.byKey(const Key('updateCheckNow')));
+          await tester.pumpAndSettle();
+          final text = tester.getRect(find.byKey(const Key('updateResult')));
+          final code = tester.getRect(
+            find.byKey(const Key('updateResultCode')),
+          );
+          expect(text.top, greaterThanOrEqualTo(0));
+          expect(code.bottom, lessThanOrEqualTo(640 - inset));
+        });
+      }
+
+      testWidgets('jumps without animation if motion is reduced', (
+        tester,
+      ) async {
+        await pumpSmall(tester, fetch: rateLimited, reduceMotion: true);
+        await buttonAtBottom(tester, 640);
+        await tester.tap(find.byKey(const Key('updateCheckNow')));
+        await tester.pump(); // request finished, result laid out
+        await tester.pump(); // scrolled
+        expect(
+          tester.getRect(find.byKey(const Key('updateResultCode'))).bottom,
+          lessThanOrEqualTo(640 - inset),
+        );
+        await tester.pumpAndSettle();
+      });
+
+      testWidgets('a visible result does not move the page', (tester) async {
+        await pumpSmall(tester, fetch: rateLimited);
+        await buttonAtBottom(tester, 640);
+        final pos = page(tester);
+        pos.jumpTo(pos.pixels + 100); // enough room for the result
+        await tester.pump();
+        final before = pos.pixels;
+        await tester.tap(find.byKey(const Key('updateCheckNow')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('updateResultCode')), findsOneWidget);
+        expect(pos.pixels, before);
+      });
+
+      testWidgets('does not pull the user back from another tab', (
+        tester,
+      ) async {
+        final tabs = TabController(
+          length: 2,
+          initialIndex: 1,
+          vsync: const TestVSync(),
+        );
+        addTearDown(tabs.dispose);
+        final wait = Completer<String>();
+        await pumpSmall(tester, fetch: () => wait.future, tabs: tabs);
+        await buttonAtBottom(tester, 640);
+        await tester.tap(find.byKey(const Key('updateCheckNow')));
+        await tester.pump();
+        // Halfway to the other tab: both pages are built, About is leaving.
+        tabs.animateTo(0);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        wait.complete('nonsense');
+        await tester.pumpAndSettle();
+        expect(find.text('other tab'), findsOneWidget);
+        expect(tester.getTopLeft(find.text('other tab')).dx, 0);
+      });
     });
 
     testWidgets('switch is off by default and stores on', (tester) async {

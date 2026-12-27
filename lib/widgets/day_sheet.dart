@@ -335,6 +335,8 @@ class _DaySheetState extends State<DaySheet> {
     final earlier = weights.keys.where((d) => d.compareTo(_date) < 0).toList()
       ..sort();
     final byCat = {for (final t in data.tallies) t.categoryId: t};
+    final dayLogged =
+        isDayLogged(data.tallies, hasWeight: weights.containsKey(_date));
     for (final cat in data.categories) {
       if (cat.archived && (byCat[cat.id]?.count ?? 0) > 0) {
         _keptArchived.add(cat.id);
@@ -387,6 +389,7 @@ class _DaySheetState extends State<DaySheet> {
                   showChevron: false,
                   category: _withDayLimit(cat, byCat[cat.id] ?? _removed[cat.id]),
                   count: byCat[cat.id]?.count ?? 0,
+                  dayLogged: dayLogged,
                   // Active: the name opens the same info/edit view as on
                   // Today (E24 examples live there). Archived: read-only name.
                   onEdit: cat.archived
@@ -415,10 +418,17 @@ class _DaySheetState extends State<DaySheet> {
       ],
       const SizedBox(height: 16),
       _DoneButton(onTap: () => Navigator.of(context).maybePop()),
-      if (weights.containsKey(_date) ||
-          data.tallies.any((t) => _deletable(t, data.categories))) ...[
-        const SizedBox(height: 16),
-        Align(
+      const SizedBox(height: 16),
+      // The room is always reserved: the sheet stands on the bottom edge, so a
+      // row that comes and goes would move "+" and "−" under the finger.
+      // Visibility also blocks taps, focus and screen readers while hidden.
+      Visibility(
+        visible: weights.containsKey(_date) ||
+            data.tallies.any((t) => _deletable(t, data.categories)),
+        maintainSize: true,
+        maintainAnimation: true,
+        maintainState: true,
+        child: Align(
           alignment: Alignment.centerLeft,
           child: TextButton(
             key: const Key('daySheetDelete'),
@@ -439,7 +449,7 @@ class _DaySheetState extends State<DaySheet> {
             child: const Text('Delete…'),
           ),
         ),
-      ],
+      ),
     ];
   }
 

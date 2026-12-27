@@ -34,9 +34,9 @@ abstract final class TallyRules {
   /// Only a recommendation: any number of categories works.
   static const recommendedActiveCategories = 5;
 
-  /// Upper bound for one day's count — protects against runaway taps or
-  /// corrupt data; far above any realistic value.
-  static const maxCountPerDay = 99;
+  /// "+" stops at this count per day and category (up to v0.7.0: 99). Not a
+  /// CHECK in schema.dart: a higher stored count stays until "−" lowers it.
+  static const maxCountPerDay = 42;
 }
 
 /// A category template: name, possible unit sizes, default limit, info text.

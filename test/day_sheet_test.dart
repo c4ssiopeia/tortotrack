@@ -1,6 +1,7 @@
 // Day sheet of the List (v0.6.1, E22), the 03:00 day start on Today (E23)
 // and the sweets examples (E24).
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tortotrack/database/database.dart';
@@ -24,6 +25,13 @@ String rowText(WidgetTester tester, String label) {
           find.descendant(of: row, matching: find.byType(RichText)))
       .map((r) => r.text.toPlainText())
       .join(' | ');
+}
+
+/// Innermost first child of [e]; its [Focus.maybeOf] is the button's own node.
+Element _deepest(Element e) {
+  Element? child;
+  e.visitChildElements((c) => child ??= c);
+  return child == null ? e : _deepest(child!);
 }
 
 Future<Database> _openInMemory() =>
@@ -186,6 +194,41 @@ void main() {
     await closeTestDb(tester, db);
   });
 
+  testWidgets('rows follow the first and last entry of that day',
+      (tester) async {
+    final alcohol = await db.addCategory(name: 'Alcohol', dailyLimit: 0);
+    final fruit = await db.addCategory(
+        name: 'Fruit', dailyLimit: 3, kind: TallyKind.goal);
+    final oil = (await pumpList(tester)).first;
+    await open(tester, 'Wed, Dec 23'); // no weight and no tally yet
+    void expectLogged(bool logged) {
+      final c = TortoColors.light;
+      expect(find.byKey(Key('tallyCheck-$alcohol')),
+          logged ? findsOneWidget : findsNothing);
+      expect(
+          tester
+              .widget<Text>(find.byKey(Key('tallyLabel-$fruit')))
+              .style!
+              .color,
+          logged ? c.link : c.towardGoal);
+    }
+
+    expectLogged(false);
+    await tester.tap(find.byKey(Key('tallyPlus-${oil.id}')));
+    await tester.pumpAndSettle();
+    expectLogged(true);
+    await tester.tap(find.byKey(Key('tallyMinus-${oil.id}')));
+    await tester.pumpAndSettle();
+    expectLogged(false);
+    await db.upsertEntry('2026-12-23', 81.5);
+    await tester.pumpAndSettle();
+    expectLogged(true);
+    await db.deleteEntry('2026-12-23');
+    await tester.pumpAndSettle();
+    expectLogged(false);
+    await closeTestDb(tester, db);
+  });
+
   testWidgets('today\'s row says "Today"; future days are not listed or opened',
       (tester) async {
     await pumpList(tester);
@@ -323,13 +366,74 @@ void main() {
         (tester) async {
       final oil = (await pumpList(tester))[0];
       await open(tester, 'Wed, Dec 23'); // no weight, no tallies
-      expect(deleteButton, findsNothing);
+      final handle = tester.ensureSemantics();
+
+      Future<void> expectShown(bool shown) async {
+        final found = shown ? findsOneWidget : findsNothing;
+        expect(deleteButton.hitTestable(), found);
+        expect(find.semantics.byLabel('Delete…'), found);
+        expect(Visibility.of(tester.element(find.text('Delete…'))), shown);
+        // Keyboard: Tab through the whole sheet.
+        final button = tester.element(deleteButton);
+        var focused = false;
+        for (var i = 0; i < 40 && !focused; i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+          button.visitChildElements((e) {
+            focused |= Focus.maybeOf(_deepest(e))?.hasPrimaryFocus ?? false;
+          });
+        }
+        expect(focused, shown);
+        // A tap where the button is, or would be.
+        await tester.tapAt(tester.getCenter(deleteButton));
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), found);
+        if (shown) {
+          await tester.tap(find.text('Cancel'));
+          await tester.pumpAndSettle();
+        }
+      }
+
+      await expectShown(false);
       await tester.tap(find.byKey(Key('tallyPlus-${oil.id}')));
       await tester.pumpAndSettle();
-      expect(deleteButton, findsOneWidget);
+      await expectShown(true);
       await tester.tap(find.byKey(Key('tallyMinus-${oil.id}')));
       await tester.pumpAndSettle();
-      expect(deleteButton, findsNothing);
+      await expectShown(false);
+      handle.dispose();
+      await closeTestDb(tester, db);
+    });
+
+    testWidgets('+ and − stay under the finger at the first and last entry',
+        (tester) async {
+      const emptyDay = '2026-12-23'; // no weight, no tallies
+      final cats = await pumpList(tester);
+      await open(tester, 'Wed, Dec 23');
+      final plus = find.byKey(Key('tallyPlus-${cats[0].id}'));
+      final minus = find.byKey(Key('tallyMinus-${cats[0].id}'));
+
+      final plusAt = tester.getCenter(plus);
+      for (var i = 1; i <= 2; i++) {
+        await tester.tapAt(plusAt);
+        await tester.pumpAndSettle();
+        expect(tester.getCenter(plus), plusAt);
+        final t = (await db.getTalliesForDate(emptyDay)).single;
+        expect((t.categoryId, t.count), (cats[0].id, i));
+      }
+
+      final minusAt = tester.getCenter(minus);
+      for (var i = 0; i < 3; i++) { // once more than there are tallies
+        await tester.tapAt(minusAt);
+        await tester.pumpAndSettle();
+        expect(tester.getCenter(minus), minusAt);
+      }
+      expect(await db.getTalliesForDate(emptyDay), isEmpty);
+      expect(sheetTitle, findsOneWidget);
+      await tester.tapAt(plusAt);
+      await tester.pumpAndSettle();
+      expect((await db.getTalliesForDate(emptyDay)).single.categoryId,
+          cats[0].id);
       await closeTestDb(tester, db);
     });
 
@@ -511,7 +615,7 @@ void main() {
           cats[0].id);
       // Nothing left that could be deleted today.
       await open(tester, 'Today · Sat, Dec 26');
-      expect(deleteButton, findsNothing);
+      expect(deleteButton.hitTestable(), findsNothing);
       await closeTestDb(tester, db);
     });
 
