@@ -1,7 +1,9 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import '../src/network_settings.dart' as network_settings;
 import '../src/theme.dart';
 import '../src/update_check.dart';
 import 'why_screen.dart';
@@ -16,7 +18,7 @@ import 'why_screen.dart';
 /// `version:` line in pubspec.yaml (without the `+build` part) — update both
 /// together when releasing. Hard-coded instead of read via a plugin such as
 /// package_info_plus to avoid a new dependency for one string.
-const String appVersion = '0.7.1';
+const String appVersion = '0.7.2';
 
 /// Public source repository.
 const String sourceUrl = 'https://github.com/c4ssiopeia/tortotrack';
@@ -43,6 +45,18 @@ const String privacyText = 'Your data never leaves your phone.';
 const String updatePrivacyText =
     'Optional: checks GitHub for a new version. No personal data is sent.';
 
+/// Dialog after a failed "Check for updates" when the app has no internet at
+/// all (Android only): some systems have a switch per app that blocks it.
+const String networkDialogTitle = "tortotrack can't reach the internet";
+const String networkDialogText =
+    'Your phone may be blocking it for this app. If the settings show '
+    '"Allow network access", turn it on. If you are offline, connect '
+    'first.';
+
+/// Shown if Android could open none of the settings pages.
+const String settingsNotOpenedText =
+    "Couldn't open the settings. Find tortotrack in your phone's settings.";
+
 /// Result line of "Check for updates".
 String updateResultText(UpdateResult r) => switch (r.status) {
   UpdateStatus.upToDate => 'Up to date: v$appVersion is the latest version.',
@@ -66,11 +80,19 @@ String updateResultText(UpdateResult r) => switch (r.status) {
 };
 
 class AboutScreen extends StatefulWidget {
-  const AboutScreen({super.key, this.updateChecker});
+  const AboutScreen({
+    super.key,
+    this.updateChecker,
+    this.openNetworkSettings = network_settings.openNetworkSettings,
+  });
 
   /// `null` = the real checker (GitHub, only when the user presses the
   /// button). Tests inject one with a fake fetcher.
   final UpdateChecker? updateChecker;
+
+  /// Opens the phone's network settings for this app; `false` = not possible.
+  /// Injectable for tests.
+  final Future<bool> Function() openNetworkSettings;
 
   @override
   State<AboutScreen> createState() => _AboutScreenState();
@@ -83,11 +105,30 @@ class _AboutScreenState extends State<AboutScreen> {
   bool _checking = false;
   UpdateResult? _result;
   final _resultKey = GlobalKey();
+  late final AppLifecycleListener _lifecycle;
+
+  /// The settings were opened from the dialog: check once more on return.
+  bool _checkOnReturn = false;
 
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onResume: _onResume);
     _loadSetting();
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  void _onResume() {
+    if (!_checkOnReturn) return;
+    _checkOnReturn = false;
+    // Without the dialog: the user has just been to the settings, and the
+    // reason is under the button anyway.
+    if (!_checking) _runCheck();
   }
 
   Future<void> _loadSetting() async {
@@ -105,18 +146,79 @@ class _AboutScreenState extends State<AboutScreen> {
     }
   }
 
+  /// The button: checks, and explains a missing connection in a dialog.
   Future<void> _checkNow() async {
+    final r = await _runCheck();
+    if (mounted &&
+        r.unreachable &&
+        defaultTargetPlatform == TargetPlatform.android) {
+      await _offerNetworkSettings();
+    }
+  }
+
+  Future<void> _offerNetworkSettings() async {
+    final c = TortoColors.of(context);
+    final open = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        // Title and text scroll together with very large text.
+        scrollable: true,
+        // Narrower than the default 40, so that both buttons keep their text
+        // on one line on a small phone with large text.
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        actionsOverflowButtonSpacing: 8,
+        title: const Text(networkDialogTitle),
+        content: const Text(networkDialogText),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Not now'),
+          ),
+          FilledButton(
+            key: const Key('networkDialogOpen'),
+            style: FilledButton.styleFrom(
+              backgroundColor: c.selection,
+              foregroundColor: c.onSelection,
+              minimumSize: const Size(0, 48),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14)),
+              textStyle: const TextStyle(
+                  fontFamily: TortoFonts.body,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600),
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Open settings', textAlign: TextAlign.center),
+          ),
+        ],
+      ),
+    );
+    if (open != true || !mounted) return;
+    // Set before opening, so that a quick return cannot be missed.
+    _checkOnReturn = true;
+    if (await widget.openNetworkSettings()) return;
+    _checkOnReturn = false;
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(const SnackBar(content: Text(settingsNotOpenedText)));
+  }
+
+  /// Runs one check and shows its result under the button.
+  Future<UpdateResult> _runCheck() async {
     setState(() {
       _checking = true;
       _result = null;
     });
     final r = await _checker.checkNow();
-    if (!mounted) return;
+    if (!mounted) return r;
     setState(() {
       _checking = false;
       _result = r;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => _revealResult());
+    return r;
   }
 
   /// Scrolls down just far enough to show the whole result above the system

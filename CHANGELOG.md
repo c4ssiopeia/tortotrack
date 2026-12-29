@@ -9,13 +9,54 @@ Versioning follows [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH
 
 Ideas for the next versions, without a release date.
 
-- **Today:** a flatter turtle and an arrow for the direction of the trend.
 - **Graph:** a taller chart.
 - **Pounds (lbs):** smoother input with − / + and by keyboard.
 - **Categories:** bring archived ones back.
 - **Delete by date range.**
 - **PDF export:** a monthly summary to share.
 - **Before 1.0:** check whether the app can be offered on F-Droid.
+
+---
+
+## [0.7.2] - 2026-12-29
+
+### Changed
+- **Today:** the turtle is flatter and shows your trend weight, how much it
+  changed in the last 7 days, and an arrow for the direction. On the first day,
+  and when you start again after a break of more than 7 days, it shows only your
+  "Starting weight". If your newest weight is more than 7 days old, no change is
+  shown.
+- **Today:** entering your weight is easier. Tap "Enter today's weight" and type
+  only the digits, the app adds the decimal point. To change it, use − and + or
+  tap the number; to remove it, empty the field. "Undo" takes back a mistake.
+- **Graph:** for the current month, the weekly change is now the real change of
+  the last 7 days, the same number as on Today. It is no longer projected from
+  one or two days.
+- **Graph:** "Days on target" shows the full category names.
+- Category names can have up to 36 characters (was 24). A name that is too long
+  for its line on Today scrolls through once.
+- **Day sheet:** "Delete" is now at the top right, with a bin icon.
+- **Check for updates:** if the phone has no connection, Android users get a
+  short explanation and a button that opens the app's network settings.
+- When adding a category, Cappuccino is no longer suggested. Categories you
+  already have stay as they are.
+- **Settings:** "Why it works this way" and "About this app" are now together at
+  the bottom, under "Help and info". "Suggested limits" is only on Today, where
+  it already was.
+- **Linux:** the window opens in the size of a phone.
+- Building from source: the app starts empty. Example data is only added in
+  debug builds with `--dart-define=DEMO_DATA=true`.
+
+### Removed
+- **Graph:** the text below the chart that commented on your trend.
+
+### Fixed
+- **Graph:** after a break of more than a week, the app could say that your
+  trend was rising although it was falling. The month's change no longer
+  compares across such a break either.
+- **Graph:** the squares in "Days on target" line up again.
+- The number in the weight field stands on the same line as its unit. On Linux
+  it was clearly too low. The same goes for the numbers in "Suggested limits".
 
 ---
 

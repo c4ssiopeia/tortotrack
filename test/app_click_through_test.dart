@@ -57,7 +57,7 @@ void main() {
 
   setUpAll(() async {
     await loadAppFontsAndIcons();
-    // Settings → Suggested limits always reads the app-wide database `db`
+    // Today → Suggested limits always reads the app-wide database `db`
     // (AppShell has no hook for it). Point that one at a throwaway folder
     // via the path_provider channel so the page can load in a test.
     sqfliteFfiInit();
@@ -162,11 +162,6 @@ void main() {
 
   Future<List<TallyCategory>> cats() => appDb.getActiveCategories();
 
-  String weightField(WidgetTester tester) => tester
-      .widget<TextField>(find.byKey(const Key('weightTodayField')))
-      .controller!
-      .text;
-
   Color labelColor(WidgetTester tester, int id) =>
       tester.widget<Text>(find.byKey(Key('tallyLabel-$id'))).style!.color!;
 
@@ -182,14 +177,17 @@ void main() {
         .join(' | ');
   }
 
-  /// Opens Suggested limits from the Settings root. It reads the app-wide
+  /// Opens Suggested limits from Today. It reads the app-wide
   /// database, which creates its folder with real file I/O; that only
   /// completes outside the fake-async zone, so give it real time first.
   Future<void> openLimits(WidgetTester tester) async {
     await tester.tap(find.text('Suggested limits'));
+    await tester.pump();
+    // A page that is still sliding in does not count as on stage.
+    final loading =
+        find.byType(CircularProgressIndicator, skipOffstage: false);
     for (var i = 0;
-        i < 40 && find.byType(CircularProgressIndicator).evaluate().isNotEmpty ||
-            i == 0;
+        i < 40 && loading.evaluate().isNotEmpty || i == 0;
         i++) {
       await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 50)));
@@ -198,12 +196,12 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('1 Today: weight with + and −, tallies, over-limit colour',
+  testWidgets('1 Today: enter the weight, + and −, tallies, over-limit colour',
       (tester) async {
     await boot(tester);
     expect(find.text('Sat, Dec 26'), findsOneWidget);
     expect(find.byKey(const Key('afterMidnightHint')), findsNothing);
-    expect(weightField(tester), '');
+    expect(find.text("Enter today's weight"), findsOneWidget);
     // Today keeps the chevron after each category name (E29 removed it
     // only from the List and the day sheet).
     expect(
@@ -213,12 +211,15 @@ void main() {
         findsNWidgets(3));
     await shot('01_today_start');
 
-    // Empty field: + starts from the last weight (81.40).
+    await tap(tester, find.byKey(const Key('weightTodayEnter')));
+    await tester.enterText(find.byKey(const Key('weightEntryField')), '81.4');
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('Save 81.40 kg'));
     await tap(tester, find.bySemanticsLabel('Raise weight by 0.05 kg'));
-    expect(weightField(tester), '81.45');
+    expect(find.text('81.45 kg'), findsOneWidget);
     await tap(tester, find.bySemanticsLabel('Lower weight by 0.05 kg'));
     await tap(tester, find.bySemanticsLabel('Lower weight by 0.05 kg'));
-    expect(weightField(tester), '81.35');
+    expect(find.text('81.35 kg'), findsOneWidget);
     expect((await appDb.getEntryForDate('2026-12-26'))!.weightKg, 81.35);
     await shot('02_today_weight');
 
@@ -331,7 +332,7 @@ void main() {
     expect(find.text('Sat, Dec 26'), findsOneWidget);
     await tap(tester, tab('Settings'));
     expect(find.text('Export tallies as CSV'), findsNothing);
-    expect(find.text('Suggested limits'), findsOneWidget);
+    expect(find.text('Why it works this way'), findsOneWidget);
     await shot('10_settings_root');
 
     // Re-tapping the active tab also returns to the root.
@@ -339,20 +340,21 @@ void main() {
     expect(find.text('Export tallies as CSV'), findsOneWidget);
     await tap(tester, tab('Settings'));
     expect(find.text('Export tallies as CSV'), findsNothing);
-    expect(find.text('Suggested limits'), findsOneWidget);
+    expect(find.text('Why it works this way'), findsOneWidget);
     await shutDown(tester);
   });
 
-  testWidgets('6 Settings: Suggested limits, Why, About', (tester) async {
+  testWidgets('6 Today: Suggested limits; Settings: Why, About',
+      (tester) async {
     await boot(tester);
-    await tap(tester, tab('Settings'));
-
     await openLimits(tester);
     expect(find.byType(LimitsScreen), findsOneWidget);
-    expect(find.text('Back to settings'), findsOneWidget);
+    expect(find.text('Back to today'), findsOneWidget);
     await shot('11_limits');
-    await tap(tester, find.text('Back to settings'));
+    await tap(tester, find.text('Back to today'));
     expect(find.byType(LimitsScreen), findsNothing);
+
+    await tap(tester, tab('Settings'));
 
     await tap(tester, find.text('Why it works this way'));
     expect(find.byType(WhyScreen), findsOneWidget);
@@ -372,7 +374,7 @@ void main() {
     await shutDown(tester, appWideDb: true);
   });
 
-  testWidgets('6b a daily use typed just before switching tabs is kept',
+  testWidgets('6b a daily use typed just before leaving the page is kept',
       (tester) async {
     await boot(tester, prefs: {
       EnergyPrefs.keyMeasuredKcal: 2000.0,
@@ -380,11 +382,9 @@ void main() {
     });
     final prefs = await SharedPreferences.getInstance();
     for (final (other, typed) in [
-      ('Graph', '2300'),
-      ('Today', '2500'),
-      ('swipe', '2600'),
+      ('link', '2300'),
+      ('system back', '2500'),
     ]) {
-      await tap(tester, tab('Settings'));
       await openLimits(tester);
       await tester.enterText(find.byKey(const Key('kcalField')), typed);
       await tester.pumpAndSettle();
@@ -392,11 +392,11 @@ void main() {
       await tap(tester, find.text('My value'));
       expect(prefs.getDouble(EnergyPrefs.keyMeasuredKcal),
           isNot(double.parse(typed)));
-      if (other == 'swipe') {
-        await tester.fling(find.byType(TabBarView), const Offset(300, 0), 1000);
+      if (other == 'system back') {
+        await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
       } else {
-        await tap(tester, tab(other));
+        await tap(tester, find.text('Back to today'));
       }
       expect(find.byType(LimitsScreen), findsNothing);
       expect(prefs.getDouble(EnergyPrefs.keyMeasuredKcal), double.parse(typed),

@@ -382,7 +382,7 @@ Future<void> openSuggestedLimits(
         builder: (ctx) => Scaffold(
           backgroundColor: TortoColors.of(ctx).background,
           body: SafeArea(
-            child: LimitsScreen(deps: deps, backLabel: 'Back to today'),
+            child: LimitsScreen(deps: deps),
           ),
         ),
       ),
@@ -392,13 +392,9 @@ class LimitsScreen extends StatefulWidget {
   const LimitsScreen({
     super.key,
     this.deps = const LimitsDeps(),
-    this.backLabel = 'Back to settings',
   });
 
   final LimitsDeps deps;
-
-  /// Text of the back link at the top (opened from Settings or Today).
-  final String backLabel;
 
   @override
   State<LimitsScreen> createState() => _LimitsScreenState();
@@ -421,14 +417,12 @@ class _LimitsScreenState extends State<LimitsScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    goalNotifier.addListener(_onGoalChanged);
     _load();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    goalNotifier.removeListener(_onGoalChanged);
     _kcal.dispose();
     _weight.dispose();
     _age.dispose();
@@ -443,14 +437,6 @@ class _LimitsScreenState extends State<LimitsScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.hidden) _doneTyping();
-  }
-
-  // Settings changed while the page is open: show the new target. Category
-  // limits only change through "Use these limits".
-  void _onGoalChanged() {
-    final form = _form;
-    if (form == null) return; // _load reads the current value
-    setState(() => _form = form.copyWith(goal: goalNotifier.value));
   }
 
   Future<void> _load() async {
@@ -488,8 +474,8 @@ class _LimitsScreenState extends State<LimitsScreen>
     _typing = true;
   }
 
-  /// A number field was submitted or lost the focus (also by leaving the page or
-  /// switching tabs), or the app went to the background.
+  /// A number field was submitted or lost the focus (also by leaving the page),
+  /// or the app went to the background.
   void _doneTyping() {
     if (!_typing) return;
     _typing = false;
@@ -536,10 +522,8 @@ class _LimitsScreenState extends State<LimitsScreen>
         content: Text('New limits saved. You can still change each one.'),
       ),
     );
-    // Mockup: the button leads to Today, where the new limits show up.
-    final tabs = DefaultTabController.maybeOf(context);
+    // Back to Today, where the new limits show up.
     Navigator.of(context).maybePop();
-    tabs?.animateTo(0);
   }
 
   @override
@@ -564,7 +548,7 @@ class _LimitsScreenState extends State<LimitsScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SubPageHeader('Suggested limits', backLabel: widget.backLabel),
+                SubPageHeader('Suggested limits', backLabel: 'Back to today'),
                 if (form.trendKg != null &&
                     needsNewLimits(
                       trendKg: form.trendKg!,
@@ -1052,6 +1036,10 @@ class _NumberField extends StatelessWidget {
     final edge = invalid ? c.awayFromGoal : c.outline;
     return Row(
       mainAxisSize: MainAxisSize.min,
+      // Number and unit have different sizes, so centring both would not put
+      // them on one line.
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
       children: [
         SizedBox(
           width: 84,

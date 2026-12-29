@@ -1,5 +1,5 @@
-// Short tally labels shared by the List ("Oil 2 · Nuts 1") and the Graph's
-// "Days on target" card, so both tabs name a category the same way.
+// Short tally labels of the List ("Oil 2 · Nuts 1"). The Graph's "Days on
+// target" card has the room for the full names.
 import '../database/tally_models.dart';
 import 'tally_presets.dart';
 

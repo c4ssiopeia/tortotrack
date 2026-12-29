@@ -16,3 +16,11 @@ String formatWeight(double kg, bool useLbs, {int decimals = 2}) {
   final unit = useLbs ? 'lbs' : 'kg';
   return '${formatNumber(value, decimals: decimals)} $unit';
 }
+
+/// A change of weight with its sign: "−0.70 kg", "+0.32 lbs". One that rounds
+/// to 0.00 has no sign.
+String formatWeightChange(double kg, bool useLbs) {
+  final amount = formatWeight(kg.abs(), useLbs);
+  if (amount == formatWeight(0, useLbs)) return amount;
+  return '${kg < 0 ? '\u2212' : '+'}$amount';
+}

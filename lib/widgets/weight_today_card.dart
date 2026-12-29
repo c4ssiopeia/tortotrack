@@ -177,7 +177,8 @@ class _WeightTodayCardState extends State<WeightTodayCard> {
     final text = _controller.text;
     if (text.trim().isEmpty) {
       // Clearing the field does not delete today's entry (that stays a
-      // deliberate action: "Delete…" in the List's day sheet); just show the stored value again.
+      // deliberate action: "Delete" in the List's day sheet); just show the
+      // stored value again.
       _showStored();
       return;
     }
@@ -224,8 +225,13 @@ class _WeightTodayCardState extends State<WeightTodayCard> {
     final canStep = widget.todayKg != null ||
         widget.fallbackKg != null ||
         WeightTodayCard.parse(_controller.text) != null;
+    // The number and its unit share one line height. A text field and a text
+    // inherit different ones, so their baselines would not match.
     final valueStyle = TextStyle(
-        fontSize: 18, fontWeight: FontWeight.w600, color: c.text);
+        fontSize: 18,
+        height: 1.5,
+        fontWeight: FontWeight.w600,
+        color: c.text);
     final card = Container(
       decoration: BoxDecoration(
           color: c.card, borderRadius: BorderRadius.circular(18)),

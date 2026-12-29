@@ -85,15 +85,15 @@ void main() {
           repo.addCategory(name: n, unit: u, dailyLimit: l);
       final invalid = throwsA(isA<TallyValidationException>());
       await expectLater(add('   '), invalid);
-      await expectLater(add('x' * 25), invalid);
+      await expectLater(add('x' * 37), invalid);
       await expectLater(add('ok', u: 'u' * 13), invalid);
       await expectLater(add('ok', l: 21), invalid);
       await expectLater(add('ok', l: -1), invalid);
       await expectLater(add('bad\nname'), invalid);
-      // Boundaries are accepted; name is trimmed; 24 unicode chars are ok.
-      final id = await add('  ${'ä' * 24}  ', u: 'u' * 12, l: 20);
+      // Boundaries are accepted; name is trimmed; 36 unicode chars are ok.
+      final id = await add('  ${'ä' * 36}  ', u: 'u' * 12, l: 20);
       final c = (await repo.getCategory(id))!;
-      expect(c.name, 'ä' * 24);
+      expect(c.name, 'ä' * 36);
       expect(c.dailyLimit, 20);
       final idCount = await add('Coffee', l: null);
       expect((await repo.getCategory(idCount))!.justCount, isTrue);

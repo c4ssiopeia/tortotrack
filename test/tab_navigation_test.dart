@@ -22,7 +22,7 @@ Widget _app() => MaterialApp(
 Finder _tab(String label) => find.widgetWithText(Tab, label);
 
 /// The Settings root page is shown when its first entry is visible.
-Finder get _settingsRoot => find.text('Suggested limits');
+Finder get _settingsRoot => find.text('Goal');
 
 Future<void> _openWhyInSettings(WidgetTester tester) async {
   tester.view.physicalSize = const Size(390, 1200);

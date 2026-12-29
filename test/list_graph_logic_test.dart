@@ -1,10 +1,8 @@
 // Pure logic of the List and Graph tabs (package E, list-graph-update):
-// tally text, trend hint selection and days within limit per category.
+// tally text and days within limit per category.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tortotrack/database/database.dart';
-import 'package:tortotrack/database/weight_entry.dart';
-import 'package:tortotrack/main.dart';
 import 'package:tortotrack/pages/graph_screen.dart';
 import 'package:tortotrack/pages/table_screen.dart';
 import 'package:tortotrack/src/tally_labels.dart';
@@ -28,13 +26,6 @@ TallyEntry tally(String date, int cat, int count, int? limit) =>
 final oil = cat(1, 'Oil and spreads', limit: 3, preset: TallyPresetKey.oil);
 final nuts = cat(2, 'Nuts and nut butter', preset: TallyPresetKey.nuts);
 final sweets = cat(3, 'Sweets and snacks', preset: TallyPresetKey.snacks);
-
-/// Trend map with one value per day from [start], [values] in order.
-Map<String, double> trendFrom(DateTime start, List<double> values) => {
-      for (var i = 0; i < values.length; i++)
-        dateToString(DateTime(start.year, start.month, start.day + i)):
-            values[i],
-    };
 
 void main() {
   group('tallyShortName', () {
@@ -123,113 +114,6 @@ void main() {
           tallySummary(tallyTextParts(
               [tally('d', 42, 1, 1), tally('d', 9, 1, 1)], [...cats, archived])),
           'Old stuff 1');
-    });
-  });
-
-  group('selectTrendHint', () {
-    final start = DateTime(2026, 11, 1);
-    // "Today" = the day after the newest trend value (fresh data).
-    DateTime dayAfter(Map<String, double> t) {
-      final last = stringToDate((t.keys.toList()..sort()).last);
-      return DateTime(last.year, last.month, last.day + 1, 9);
-    }
-
-    test('exactly 0.2 kg in 3 weeks is NOT a plateau ("unter 0,2 kg")', () {
-      final t = trendFrom(start, [
-        for (var i = 0; i < 22; i++) i == 21 ? 79.8 : 80.0,
-      ]);
-      expect(selectTrendHint(t, WeightGoal.lose, today: dayAfter(t)),
-          TrendHintKind.towardGoal);
-    });
-
-    test('newest weight older than 7 days → stale, relative to today', () {
-      final t = trendFrom(start, [for (var i = 0; i < 10; i++) 85 - 0.1 * i]);
-      final last = DateTime(2026, 11, 10);
-      expect(selectTrendHint(t, WeightGoal.lose, today: last.add(const Duration(days: 7))),
-          TrendHintKind.towardGoal); // exactly 7 days: still fresh
-      expect(selectTrendHint(t, WeightGoal.lose, today: last.add(const Duration(days: 8))),
-          TrendHintKind.stale);
-      // Stale beats not-enough-data, too.
-      expect(
-          selectTrendHint(trendFrom(start, [80, 80]), WeightGoal.lose,
-              today: DateTime(2026, 12, 1)),
-          TrendHintKind.stale);
-      final h = trendHintText(TrendHintKind.stale, WeightGoal.lose);
-      expect(h.body, contains('Weigh in again'));
-    });
-
-    test('less than 8 days → not enough data', () {
-      expect(selectTrendHint(trendFrom(start, List.filled(7, 80.0)),
-          WeightGoal.lose, today: start.add(const Duration(days: 7))), TrendHintKind.notEnoughData);
-      expect(selectTrendHint(const {}, WeightGoal.lose, today: start),
-          TrendHintKind.notEnoughData);
-    });
-
-    test('falling trend while losing → toward goal', () {
-      final t = trendFrom(start, [for (var i = 0; i < 10; i++) 85 - 0.1 * i]);
-      expect(selectTrendHint(t, WeightGoal.lose, today: dayAfter(t)), TrendHintKind.towardGoal);
-      expect(selectTrendHint(t, WeightGoal.gain, today: dayAfter(t)), TrendHintKind.awayFromGoal);
-      expect(selectTrendHint(t, WeightGoal.maintain, today: dayAfter(t)), TrendHintKind.steady);
-    });
-
-    test('rising trend while losing → away from goal', () {
-      final t = trendFrom(start, [for (var i = 0; i < 10; i++) 80 + 0.1 * i]);
-      expect(selectTrendHint(t, WeightGoal.lose, today: dayAfter(t)), TrendHintKind.awayFromGoal);
-    });
-
-    test('3 weeks with less than 0.2 kg change → plateau', () {
-      // 22 days, total change 0.15 kg, but the last week still falls a bit.
-      final t = trendFrom(start, [
-        for (var i = 0; i < 22; i++) i < 15 ? 80.0 : 80.0 - 0.02 * (i - 14),
-      ]);
-      expect(selectTrendHint(t, WeightGoal.lose, today: dayAfter(t)), TrendHintKind.plateau);
-      expect(selectTrendHint(t, WeightGoal.gain, today: dayAfter(t)), TrendHintKind.plateau);
-      // Maintaining: a plateau is the goal, not a problem.
-      expect(selectTrendHint(t, WeightGoal.maintain, today: dayAfter(t)), TrendHintKind.steady);
-    });
-
-    test('0.2 kg or more in 3 weeks is not a plateau', () {
-      final t = trendFrom(start, [
-        for (var i = 0; i < 22; i++) 80.0 - 0.01 * i, // 0.21 kg in 21 days
-      ]);
-      expect(selectTrendHint(t, WeightGoal.lose, today: dayAfter(t)), TrendHintKind.towardGoal);
-    });
-
-    test('flat week without 3 weeks of history → steady', () {
-      expect(selectTrendHint(trendFrom(start, List.filled(10, 80.0)),
-          WeightGoal.lose, today: start.add(const Duration(days: 10))), TrendHintKind.steady);
-    });
-  });
-
-  group('trendHintText', () {
-    test('mockup wording for a falling trend', () {
-      final h = trendHintText(TrendHintKind.towardGoal, WeightGoal.lose);
-      expect(h.lead, 'Your trend is still falling.');
-      expect(h.body, 'Nothing to change right now.');
-      expect(h.link, isNull);
-    });
-
-    test('plateau suggests 100 kcal and links to Suggested limits', () {
-      final h = trendHintText(TrendHintKind.plateau, WeightGoal.lose);
-      expect(h.body, contains('0.2 kg'));
-      expect(h.body, contains('100 kcal less'));
-      expect(h.link, 'Suggested limits');
-      expect(trendHintText(TrendHintKind.plateau, WeightGoal.gain).body,
-          contains('100 kcal more'));
-      expect(
-          trendHintText(TrendHintKind.plateau, WeightGoal.lose, useLbs: true)
-              .body,
-          contains('0.4 lbs'));
-    });
-
-    test('every kind has text', () {
-      for (final k in TrendHintKind.values) {
-        for (final g in WeightGoal.values) {
-          final h = trendHintText(k, g);
-          expect(h.lead, isNotEmpty);
-          expect(h.body, isNotEmpty);
-        }
-      }
     });
   });
 

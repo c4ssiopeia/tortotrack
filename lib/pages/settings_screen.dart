@@ -15,15 +15,14 @@ import '../src/csv_io.dart';
 import '../src/tally_csv.dart';
 import '../src/theme.dart';
 import 'about_screen.dart';
-import 'limits_screen.dart';
 import 'why_screen.dart';
 
 // Settings tab (v0.6 look: docs/v0.6/mockup/Settings.dc.html).
 //
-// The tab hosts its own nested Navigator so the sub-pages (Suggested limits,
-// Why it works this way, About, Export) open INSIDE the tab: the app bar and
-// the four tabs stay visible, exactly as in the mockups. The system back
-// button is routed to the nested Navigator by [NavigatorPopHandler].
+// The tab hosts its own nested Navigator so the sub-pages (Why it works this
+// way, About, Export) open INSIDE the tab: the app bar and the four tabs stay
+// visible, exactly as in the mockups. The system back button is routed to the
+// nested Navigator by [NavigatorPopHandler].
 
 enum _ExportFormat { simple, fourmilab }
 
@@ -108,21 +107,6 @@ class _SettingsHome extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
         children: [
           const PageHeading('Settings', fontSize: 22, height: 28),
-          const SizedBox(height: 12),
-          InfoCard(
-            children: [
-              NavRow(
-                title: 'Suggested limits',
-                subtitle: 'Work out a starting point',
-                onTap: () => _openPage(context, const LimitsScreen()),
-              ),
-              NavRow(
-                title: 'Why it works this way',
-                subtitle: 'Method, studies and sources',
-                onTap: () => _openPage(context, const WhyScreen()),
-              ),
-            ],
-          ),
           const SizedBox(height: 12),
           const _SectionTitle('App'),
           const SizedBox(height: 12),
@@ -219,8 +203,16 @@ class _SettingsHome extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
+          // Pages to read, last: the settings people come back for are on top.
+          const _SectionTitle('Help and info'),
+          const SizedBox(height: 12),
           InfoCard(
             children: [
+              NavRow(
+                title: 'Why it works this way',
+                subtitle: 'Method, studies and sources',
+                onTap: () => _openPage(context, const WhyScreen()),
+              ),
               NavRow(
                 title: 'About this app',
                 subtitle: 'Version $appVersion, licence, source',
@@ -257,9 +249,10 @@ class _SettingsHome extends StatelessWidget {
     if (confirmed != true) return;
     await (deleteAllData ?? db.deleteAllData)();
     if (context.mounted) {
-      ScaffoldMessenger.maybeOf(
-        context,
-      )?.showSnackBar(const SnackBar(content: Text('All data deleted.')));
+      // Clear first: an "Undo" still on screen would bring a weight back.
+      ScaffoldMessenger.maybeOf(context)
+        ?..clearSnackBars()
+        ..showSnackBar(const SnackBar(content: Text('All data deleted.')));
     }
   }
 }

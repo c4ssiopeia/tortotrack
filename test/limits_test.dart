@@ -187,31 +187,4 @@ void main() {
       expect(needsNewLimits(trendKg: 85, basisKg: 80), isTrue);
     });
   });
-
-  group('isPlateau', () {
-    Map<String, double> series(int days, double Function(int) f) {
-      final start = DateTime.utc(2026, 1, 1);
-      return {
-        for (var i = 0; i < days; i++)
-          start
-              .add(Duration(days: i))
-              .toIso8601String()
-              .substring(0, 10): f(i),
-      };
-    }
-
-    test('flat trend over 3 weeks → plateau', () {
-      expect(isPlateau(series(22, (i) => 80 - i * 0.005)), isTrue);
-    });
-    test('falling trend → no plateau', () {
-      expect(isPlateau(series(22, (i) => 80 - i * 0.05)), isFalse);
-    });
-    test('change of 0.21 kg → no plateau', () {
-      expect(isPlateau(series(22, (i) => 80 - i * 0.21 / 21)), isFalse);
-    });
-    test('less than 3 weeks of data → false', () {
-      expect(isPlateau(series(20, (_) => 80)), isFalse);
-      expect(isPlateau({}), isFalse);
-    });
-  });
 }

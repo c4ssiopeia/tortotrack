@@ -402,8 +402,6 @@ void main() {
         addTearDown(tester.view.reset);
         tester.platformDispatcher.textScaleFactorTestValue = scale;
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-        // The turtle's fixed panel is too low for text × 2; that is not about
-        // the rows, so only its message is left out.
         final errors = <String>[];
         final report = FlutterError.onError;
         FlutterError.onError = (d) =>
@@ -411,7 +409,7 @@ void main() {
         await tester.pumpWidget(screenApp(screen));
         await tester.pumpAndSettle();
         FlutterError.onError = report;
-        expect(errors.where((e) => !e.contains('TurtleShell')), isEmpty);
+        expect(errors, isEmpty);
 
         final c = TortoColors.light;
         for (final (id, count, number, kind) in rows) {
@@ -632,7 +630,7 @@ void main() {
       await tester.pumpAndSettle();
       expectLogged(false);
 
-      await tester.tap(find.bySemanticsLabel('Raise weight by 0.05 kg'));
+      await db.upsertEntry(fixedToday, 81.4);
       await tester.pumpAndSettle();
       expectLogged(true);
       await db.deleteEntry(fixedToday);
@@ -707,6 +705,7 @@ void main() {
 
     testWidgets('± have semantic labels and 48 px tap targets',
         (tester) async {
+      await db.upsertEntry(fixedToday, 81.4);
       await pumpToday(tester);
       final handle = tester.ensureSemantics();
       expect(find.bySemanticsLabel('Oil and spreads: add tally'), findsOneWidget);
@@ -724,17 +723,50 @@ void main() {
     });
   });
 
-  group('weight today', () {
+  // The card with a text field is now only in the List's day sheet; Today has
+  // its own (weight_today_panel_test.dart).
+  group('weight card of the day sheet', () {
+    Future<void> pumpCard(WidgetTester tester) async {
+      phoneView(tester);
+      final entries = db.watchAllEntries();
+      await tester.pumpWidget(MaterialApp(
+        theme: buildTheme(Brightness.light),
+        home: Scaffold(
+          body: ListenableBuilder(
+            listenable:
+                Listenable.merge([useLbsNotifier, decimalSeparatorNotifier]),
+            builder: (_, _) => StreamBuilder(
+              stream: entries,
+              builder: (_, snap) {
+                final kg = {
+                  for (final e in snap.data ?? const <WeightEntry>[])
+                    e.date: e.weightKg,
+                };
+                return WeightTodayCard(
+                  todayKg: kg[fixedToday],
+                  fallbackKg: kg['2026-12-25'],
+                  useLbs: useLbsNotifier.value,
+                  separator: decimalSeparatorNotifier.value,
+                  onSave: (v) => db.upsertEntry(fixedToday, v),
+                );
+              },
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+    }
+
     testWidgets('field is empty without an entry for today', (tester) async {
       await db.upsertEntry('2026-12-25', 81.5); // yesterday only
-      await pumpToday(tester);
+      await pumpCard(tester);
       expect(fieldText(tester), '');
     });
 
     testWidgets('+ / − change today by 0.05 and save', (tester) async {
       expect(weightStepHundredths, 5); // owner decision E19
       await db.upsertEntry(fixedToday, 81.4);
-      await pumpToday(tester);
+      await pumpCard(tester);
       expect(fieldText(tester), '81.40');
 
       await tester.tap(find.bySemanticsLabel('Raise weight by 0.05 kg'));
@@ -752,7 +784,7 @@ void main() {
     testWidgets('stepping stays exact in hundredths (no float drift)',
         (tester) async {
       await db.upsertEntry(fixedToday, 79.95);
-      await pumpToday(tester);
+      await pumpCard(tester);
       for (var i = 0; i < 7; i++) {
         await tester.tap(find.bySemanticsLabel('Raise weight by 0.05 kg'));
         await tester.pumpAndSettle();
@@ -765,7 +797,7 @@ void main() {
     testWidgets('− on an empty field starts from the last weight',
         (tester) async {
       await db.upsertEntry('2026-12-25', 81.5);
-      await pumpToday(tester);
+      await pumpCard(tester);
       await tester.tap(find.bySemanticsLabel('Lower weight by 0.05 kg'));
       await tester.pumpAndSettle();
       expect((await db.getEntryForDate(fixedToday))!.weightKg, 81.45);
@@ -774,7 +806,7 @@ void main() {
 
     testWidgets('typed value with comma is saved; lbs and comma shown',
         (tester) async {
-      await pumpToday(tester);
+      await pumpCard(tester);
       await tester.enterText(
           find.byKey(const Key('weightTodayField')), '80,25');
       await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -815,7 +847,7 @@ void main() {
 
     testWidgets('comma setting alone re-formats the field', (tester) async {
       await db.upsertEntry(fixedToday, 81.4);
-      await pumpToday(tester);
+      await pumpCard(tester);
       expect(fieldText(tester), '81.40');
       decimalSeparatorNotifier.value = DecimalSeparator.comma;
       await tester.pumpAndSettle();
@@ -844,7 +876,7 @@ void main() {
     });
 
     testWidgets('out-of-range input is not saved', (tester) async {
-      await pumpToday(tester);
+      await pumpCard(tester);
       await tester.enterText(find.byKey(const Key('weightTodayField')), '5');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
@@ -864,7 +896,7 @@ void main() {
   });
 
   group('trend panel', () {
-    test('trend, 7-day change and 8-day line from the EMA', () {
+    test('trend weight and change from the EMA', () {
       final entries = [
         for (var d = 1; d <= 10; d++)
           WeightEntry(
@@ -874,43 +906,137 @@ void main() {
       final t = computeTodayTrend(entries, fixedToday);
       final trend = calculateTrend(
           {for (final e in entries) e.date: e.weightKg});
-      expect(t.current, trend['2026-12-26']);
-      expect(t.weekAgo, trend['2026-12-19']);
-      expect(t.line.length, 8);
-      expect(t.line.first, trend['2026-12-19']);
-      expect(t.line.last, trend['2026-12-26']);
+      expect(t.trend.latestKg, trend['2026-12-26']);
+      expect(t.trend.changeKg,
+          closeTo(trend['2026-12-26']! - trend['2026-12-19']!, 1e-9));
+      expect(t.trend.days, 7);
       expect(t.todayKg, closeTo(89.0, 1e-9));
-      expect(t.fallbackKg, closeTo(89.1, 1e-9));
     });
 
     test('no entries and future entries', () {
       final empty = computeTodayTrend(const [], fixedToday);
-      expect(empty.current, isNull);
-      expect(empty.line, everyElement(isNull));
-      final future = computeTodayTrend(
-          const [WeightEntry(date: '2026-12-30', weightKg: 80)], fixedToday);
-      expect(future.current, isNull);
+      expect(empty.trend.latestKg, isNull);
+      expect(empty.todayKg, isNull);
+      // A future entry must not shape the days before it either.
+      final future = computeTodayTrend(const [
+        WeightEntry(date: '2026-12-24', weightKg: 82),
+        WeightEntry(date: '2026-12-30', weightKg: 70),
+      ], fixedToday);
+      expect(future.trend.changeKg, isNull);
+      expect(future.trend.latestKg, 82);
     });
 
-    testWidgets('change has a sign and always the mockup colour (E15)',
-        (tester) async {
-      for (var d = 0; d < 8; d++) {
+    TurtleShell shell(WidgetTester tester) =>
+        tester.widget(find.byType(TurtleShell));
+
+    /// Writes one weight per day, the last one [endDaysAgo] days before today.
+    Future<void> weights(List<double> kg, {int endDaysAgo = 0}) async {
+      for (final (i, w) in kg.indexed) {
         await db.upsertEntry(
-            dateToString(DateTime(2026, 12, 19 + d)), 82.0 - d * 0.2);
+            dateToString(DateTime(
+                2026, 12, 26 - endDaysAgo - (kg.length - 1 - i))),
+            w);
       }
+    }
+
+    double arrowTurns(WidgetTester tester) => tester
+        .widget<AnimatedRotation>(find.byKey(const Key('trendArrow')))
+        .turns;
+
+    testWidgets('states: text, arrow and screen reader sentence',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      final arrow = find.byKey(const Key('trendArrow'));
       await pumpToday(tester);
-      TurtleShell shell() => tester.widget(find.byType(TurtleShell));
-      Color changeColor() => tester
-          .widget<Text>(find.text(shell().changeText))
+      expect(find.text('–'), findsOneWidget);
+      expect(find.text('Enter your weight below'), findsOneWidget);
+      expect(arrow, findsNothing);
+      expect(find.text('Trend weight'), findsOneWidget);
+
+      await weights([82]);
+      await tester.pumpAndSettle();
+      expect(find.text('Starting weight'), findsOneWidget);
+      expect(find.text('Trend weight'), findsNothing);
+      expect(find.text('82.00 kg'), findsWidgets);
+      // First day: nothing to compare with yet, so only the trend weight.
+      expect(shell(tester).rateText, isNull);
+      expect(
+          find.descendant(
+              of: find.byType(TurtleShell), matching: find.byType(Text)),
+          findsNWidgets(2));
+      expect(arrow, findsNothing);
+      expect(find.bySemanticsLabel('Starting weight 82.00 kg'), findsOneWidget);
+      final firstDaySize = tester.getSize(find.byType(TurtleShell));
+
+      await weights([82, 80.5]);
+      await tester.pumpAndSettle();
+      expect(find.text('−0.15 kg in 1 day'), findsOneWidget);
+      expect(find.text('Trend weight'), findsOneWidget);
+      expect(find.text('Starting weight'), findsNothing);
+      expect(arrowTurns(tester), 1 / 8);
+      expect(tester.getSize(find.byType(TurtleShell)), firstDaySize);
+      expect(
+          find.bySemanticsLabel(
+              'Trend weight 81.85 kg, falling, −0.15 kg in 1 day'),
+          findsOneWidget);
+
+      await weights([82, 83.5]);
+      await tester.pumpAndSettle();
+      expect(find.text('+0.15 kg in 1 day'), findsOneWidget);
+      expect(arrowTurns(tester), -1 / 8);
+
+      await weights(List.filled(8, 82));
+      await tester.pumpAndSettle();
+      expect(find.text('0.00 kg/week'), findsOneWidget);
+      expect(arrowTurns(tester), 0);
+      expect(
+          find.bySemanticsLabel(
+              'Trend weight 82.00 kg, steady, 0.00 kg per week'),
+          findsOneWidget);
+
+      useLbsNotifier.value = true;
+      decimalSeparatorNotifier.value = DecimalSeparator.comma;
+      await tester.pumpAndSettle();
+      expect(shell(tester).trendText, '180,78 lbs');
+      expect(shell(tester).rateText, '0,00 lbs/week');
+      handle.dispose();
+    });
+
+    testWidgets('stale: only the trend weight stays', (tester) async {
+      await weights(List.filled(9, 82), endDaysAgo: 8);
+      await pumpToday(tester);
+      expect(shell(tester).trendText, '82.00 kg');
+      expect(shell(tester).rateText, isNull);
+      expect(shell(tester).direction, isNull);
+      expect(shell(tester).semanticLabel, 'Trend weight 82.00 kg');
+      expect(find.text('Trend weight'), findsOneWidget);
+    });
+
+    testWidgets('restart after a break: the starting weight again',
+        (tester) async {
+      await weights(List.filled(9, 84), endDaysAgo: 8);
+      await weights([82]);
+      await pumpToday(tester);
+      expect(find.text('Starting weight'), findsOneWidget);
+      expect(shell(tester).trendText, '82.00 kg');
+      expect(shell(tester).semanticLabel, 'Starting weight 82.00 kg');
+    });
+
+    testWidgets('the change has the same colour for every goal (E15)',
+        (tester) async {
+      await weights([for (var d = 0; d < 8; d++) 82.0 - d * 0.2]);
+      await pumpToday(tester);
+      Color rateColor() => tester
+          .widget<Text>(find.text(shell(tester).rateText!))
           .style!
           .color!;
-      expect(shell().changeText, startsWith('−'));
-      expect(shell().changeText, endsWith('kg in 7 days'));
-      expect(changeColor(), const Color(0xFFF0D497));
+      expect(shell(tester).rateText, startsWith('−'));
+      expect(shell(tester).rateText, endsWith('kg/week'));
+      expect(rateColor(), const Color(0xFFF7E3B5));
 
       goalNotifier.value = WeightGoal.gain;
       await tester.pumpAndSettle();
-      expect(changeColor(), const Color(0xFFF0D497));
+      expect(rateColor(), const Color(0xFFF7E3B5));
     });
   });
 
@@ -925,12 +1051,12 @@ void main() {
       expect((await db.getActiveCategories()).length, 3);
     });
 
-    testWidgets('name capped at 24, unit at 12; limit 0–20', (tester) async {
+    testWidgets('name capped at 36, unit at 12; limit 0–20', (tester) async {
       await pumpToday(tester);
       await tester.tap(find.byKey(const Key('addCategory')));
       await tester.pumpAndSettle();
       await tester.enterText(
-          find.byKey(const Key('categoryName')), 'A' * 30);
+          find.byKey(const Key('categoryName')), 'A' * 50);
       await tester.enterText(
           find.byKey(const Key('categoryUnit')), 'u' * 20);
       for (var i = 0; i < 25; i++) {
@@ -941,7 +1067,7 @@ void main() {
       await tester.tap(find.byKey(const Key('categorySave')));
       await tester.pumpAndSettle();
       final added = (await db.getActiveCategories()).last;
-      expect(added.name, 'A' * 24);
+      expect(added.name, 'A' * 36);
       expect(added.unit, 'u' * 12);
       expect(added.dailyLimit, 20);
     });
@@ -962,30 +1088,37 @@ void main() {
       expect(find.text('0 of 0 × 200 ml wine'), findsOneWidget);
     });
 
-    testWidgets('cappuccino: one unit, limit 1, kcal info, no WHO line',
-        (tester) async {
-      // A suggestion only: a fresh install does not have it.
-      expect((await db.getActiveCategories()).map((c) => c.presetKey),
-          ['oil', 'nuts', 'snacks']);
+    testWidgets('suggestions: WHO heading, no cappuccino', (tester) async {
       await pumpToday(tester);
       await tester.tap(find.byKey(const Key('addCategory')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Cappuccino'));
+      expect(find.text('Suggestions based on WHO advice'), findsOneWidget);
+      expect(find.text('Sugary drinks'), findsOneWidget);
+      expect(find.text('Alcohol'), findsOneWidget);
+      expect(find.text('Cappuccino'), findsNothing);
+    });
+
+    testWidgets('an existing cappuccino category stays as it is',
+        (tester) async {
+      final id = await db.addCategory(
+          name: 'Cappuccino',
+          unit: '150 ml',
+          dailyLimit: 1,
+          presetKey: 'cappuccino');
+      await pumpToday(tester);
+      await tester.ensureVisible(find.byKey(Key('tallyEdit-$id')));
+      await tester.tap(find.byKey(Key('tallyEdit-$id')));
       await tester.pumpAndSettle();
-      expect(find.text('At most 1 a day'), findsOneWidget);
       expect(
           find.text('150 ml ≈ 80 kcal with barista oat milk or whole milk, '
               'no sugar.'),
           findsOneWidget);
-      expect(find.textContaining('WHO'), findsNothing);
-      // Only in the unit field: no size chips for a single size.
-      expect(find.text('150 ml'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('categorySave')));
       await tester.tap(find.byKey(const Key('categorySave')));
       await tester.pumpAndSettle();
-      final a = (await db.getActiveCategories()).last;
+      final a = (await db.getCategory(id))!;
       expect((a.name, a.unit, a.dailyLimit, a.presetKey),
           ('Cappuccino', '150 ml', 1, 'cappuccino'));
-      expect(find.text('0 of 1 × 150 ml'), findsOneWidget);
     });
 
     testWidgets('suggestion chips fit 320 dp at normal and large text',
@@ -1006,7 +1139,7 @@ void main() {
         ));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: 'scale $scale');
-        for (final name in ['Sugary drinks', 'Alcohol', 'Cappuccino']) {
+        for (final name in ['Sugary drinks', 'Alcohol']) {
           final r = tester.getRect(find.text(name));
           expect(r.left, greaterThanOrEqualTo(20), reason: '$name $scale');
           expect(r.right, lessThanOrEqualTo(300), reason: '$name $scale');

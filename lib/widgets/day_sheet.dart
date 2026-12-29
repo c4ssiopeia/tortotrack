@@ -17,9 +17,8 @@
 // If "−" removes the last tally a past day had when the sheet opened, its
 // number is remembered until the sheet closes, so "+" brings the same rule back.
 //
-// "Delete…" (v0.7, replaces the List's swipe) sits at the bottom left, below
-// Done: as far as possible from the − / + buttons on the right, so it is not
-// hit by accident. It always asks what to delete first.
+// "Delete" (v0.7, replaces the List's swipe) sits at the top right, beside the
+// title, where it is easy to find. It always asks what to delete first.
 import 'package:flutter/material.dart';
 import '../database/database.dart';
 import '../database/weight_entry.dart';
@@ -89,7 +88,7 @@ class _DayData {
   final List<TallyEntry> tallies;
 }
 
-/// Answer of the "Delete…" dialog.
+/// Answer of the "Delete" dialog.
 enum _DeleteChoice { weight, tallies, both }
 
 /// Sheet content; public so tests and goldens can pump it directly.
@@ -126,10 +125,10 @@ class _DaySheetState extends State<DaySheet> {
   final Map<int, TallyEntry> _removed = {};
   String? _error;
 
-  /// Last weight write, so "Delete…" can wait for an edit still being saved.
+  /// Last weight write, so "Delete" can wait for an edit still being saved.
   Future<void> _weightSave = Future.value();
 
-  /// The "Delete…" dialog is being prepared or open (guards double taps).
+  /// The "Delete" dialog is being prepared or open (guards double taps).
   bool _asking = false;
 
   /// A deletion was chosen: from here on nothing may be saved any more. The
@@ -160,12 +159,12 @@ class _DaySheetState extends State<DaySheet> {
     return _weightSave = widget.database.upsertEntry(_date, kg);
   }
 
-  /// Archived categories are read-only on the logical today, so "Delete…"
+  /// Archived categories are read-only on the logical today, so "Delete"
   /// keeps their tallies. Decided by the day the sheet was opened on, for the
   /// dialog AND the deletion, even if 03:00 passes in between.
   bool get _keepArchived => _date == dateToString(widget.today);
 
-  /// Whether "Delete…" would remove this tally.
+  /// Whether "Delete" would remove this tally.
   bool _deletable(TallyEntry t, List<TallyCategory> categories) =>
       t.count > 0 &&
       (!_keepArchived ||
@@ -298,17 +297,24 @@ class _DaySheetState extends State<DaySheet> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Semantics(
-                    header: true,
-                    child: Text(title,
-                        key: const Key('daySheetTitle'),
-                        style: TextStyle(
-                            fontFamily: TortoFonts.heading,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 22,
-                            color: c.text)),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Semantics(
+                          header: true,
+                          child: Text(title,
+                              key: const Key('daySheetTitle'),
+                              style: TextStyle(
+                                  fontFamily: TortoFonts.heading,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 22,
+                                  color: c.text)),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      _deleteButton(c, title, snap.data),
+                    ],
                   ),
-                  const SizedBox(height: 2),
                   Text(daySheetSubtitle(widget.day, widget.today),
                       key: const Key('daySheetSubtitle'),
                       style: TextStyle(fontSize: 14, color: c.textMuted)),
@@ -324,6 +330,40 @@ class _DaySheetState extends State<DaySheet> {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  /// Bin icon and "Delete". The room is always reserved: the sheet stands on
+  /// the bottom edge, so a button that comes and goes could move "+" and "−"
+  /// under the finger. Visibility also blocks taps, focus and screen readers
+  /// while hidden.
+  Widget _deleteButton(TortoColors c, String title, _DayData? data) {
+    return Visibility(
+      visible: data != null &&
+          (data.weights.any((e) => e.date == _date) ||
+              data.tallies.any((t) => _deletable(t, data.categories))),
+      maintainSize: true,
+      maintainAnimation: true,
+      maintainState: true,
+      child: TextButton.icon(
+        key: const Key('daySheetDelete'),
+        onPressed: _delete,
+        style: TextButton.styleFrom(
+          foregroundColor: c.awayFromGoal,
+          minimumSize: const Size(48, 48),
+          // Nothing on the right: the word ends where the cards end.
+          padding: const EdgeInsets.only(left: 12),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          // Replaces (not merges) the theme style: name the family.
+          textStyle: const TextStyle(
+              fontFamily: TortoFonts.body,
+              fontSize: 15,
+              fontWeight: FontWeight.w600),
+        ),
+        icon: const Icon(Icons.delete_outline, size: 20),
+        label: Text('Delete', semanticsLabel: 'Delete entries of $title'),
       ),
     );
   }
@@ -418,38 +458,6 @@ class _DaySheetState extends State<DaySheet> {
       ],
       const SizedBox(height: 16),
       _DoneButton(onTap: () => Navigator.of(context).maybePop()),
-      const SizedBox(height: 16),
-      // The room is always reserved: the sheet stands on the bottom edge, so a
-      // row that comes and goes would move "+" and "−" under the finger.
-      // Visibility also blocks taps, focus and screen readers while hidden.
-      Visibility(
-        visible: weights.containsKey(_date) ||
-            data.tallies.any((t) => _deletable(t, data.categories)),
-        maintainSize: true,
-        maintainAnimation: true,
-        maintainState: true,
-        child: Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton(
-            key: const Key('daySheetDelete'),
-            onPressed: _delete,
-            style: TextButton.styleFrom(
-              foregroundColor: c.awayFromGoal,
-              minimumSize: const Size(48, 48),
-              // 16 px: the text lines up with the labels in the cards.
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14)),
-              // Replaces (not merges) the theme style: name the family.
-              textStyle: const TextStyle(
-                  fontFamily: TortoFonts.body,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600),
-            ),
-            child: const Text('Delete…'),
-          ),
-        ),
-      ),
     ];
   }
 

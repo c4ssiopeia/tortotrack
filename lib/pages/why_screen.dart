@@ -133,9 +133,10 @@ class BackToSettingsLink extends StatelessWidget {
   }
 }
 
-/// Header of every page opened from Settings (Limits, Why, About, Export):
-/// "Back to settings" link, 6 px gap, 24 px title — the Why mockup spacing,
-/// so the link and title sit at the same height on every sub-page.
+/// Header of the pages opened from Settings (Why, About, Export) and of
+/// Suggested limits, opened from Today: back link, 6 px gap, 24 px title. This
+/// is the Why mockup spacing, so the link and title sit at the same height on
+/// every sub-page.
 class SubPageHeader extends StatelessWidget {
   const SubPageHeader(
     this.title, {

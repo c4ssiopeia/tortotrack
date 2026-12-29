@@ -3,7 +3,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../database/tally_models.dart';
 import '../src/tally_presets.dart' show TallyRules;
+import '../src/text_measure.dart';
 import '../src/theme.dart';
+import 'name_ticker.dart';
 import 'step_button.dart';
 import 'today_palette.dart';
 
@@ -113,8 +115,11 @@ class TallyRow extends StatelessWidget {
     final canAdd = count < TallyRules.maxCountPerDay;
 
     // Minimum, not fixed: the row grows with a large system font.
-    return ConstrainedBox(
+    return Container(
       constraints: const BoxConstraints(minHeight: 60),
+      // Keeps rows apart once they have grown; the 48 dp name and buttons of a
+      // normal row fill the rest of the 60.
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
         children: [
           Expanded(
@@ -139,28 +144,21 @@ class TallyRow extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text.rich(
-                        TextSpan(children: [
-                          TextSpan(text: '$name '),
-                          if (onEdit != null && showChevron)
-                            WidgetSpan(
-                                alignment: PlaceholderAlignment.middle,
-                                child: Icon(Icons.chevron_right,
-                                    size: 20, color: c.textMuted))
-                          else if (category.archived)
-                            TextSpan(
-                                text: '· archived',
-                                style: TextStyle(
-                                    color: c.textMuted,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w400)),
-                        ]),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      NameTicker(
+                        name: name,
                         style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w600,
                             color: c.text),
+                        icon: onEdit != null && showChevron
+                            ? Icons.chevron_right
+                            : null,
+                        iconColor: c.textMuted,
+                        note: category.archived ? '· archived' : null,
+                        noteStyle: TextStyle(
+                            color: c.textMuted,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w400),
                       ),
                       const SizedBox(height: 6),
                       _TallyStatus(
@@ -260,23 +258,9 @@ class _TallyStatus extends StatelessWidget {
 
     return LayoutBuilder(builder: (context, box) {
       final maxLines = scaler.scale(1) > 1 ? 3 : 2;
-      Size measure(String text, {double maxWidth = double.infinity}) {
-        final painter = TextPainter(
-          text: TextSpan(
-            text: text,
-            style: DefaultTextStyle.of(context).style.merge(style).merge(
-                MediaQuery.boldTextOf(context)
-                    ? const TextStyle(fontWeight: FontWeight.bold)
-                    : null),
-          ),
-          textDirection: Directionality.of(context),
-          textScaler: scaler,
-          maxLines: maxLines,
-        )..layout(maxWidth: maxWidth);
-        final size = painter.size;
-        painter.dispose();
-        return size;
-      }
+      Size measure(String text, {double maxWidth = double.infinity}) =>
+          measureText(context, text, style,
+              maxWidth: maxWidth, maxLines: maxLines);
 
       // The check's room is always reserved, here and in the row below, so that
       // its appearing never turns the dots into a bar or wraps the label anew.

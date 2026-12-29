@@ -162,6 +162,9 @@ unlinked_spec.ds
 **/linux/flutter/generated_plugin_registrant.h
 **/linux/flutter/generated_plugins.cmake
 
+# Images of failed golden tests
+/test/failures/
+
 # Coverage
 coverage/
 

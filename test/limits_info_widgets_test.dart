@@ -138,7 +138,7 @@ void main() {
       expect(io.saved.where((e) => e.limitsBasisKg != null), isEmpty);
     });
 
-    testWidgets('no goal choice here: the page follows Settings live', (
+    testWidgets('no goal choice here: the page takes the goal from Settings', (
       tester,
     ) async {
       final io = FakeLimitsIo();
@@ -149,14 +149,18 @@ void main() {
       expect(find.text('Eat less by'), findsOneWidget);
       expect(find.text('Eat more by'), findsNothing);
 
-      goalNotifier.value = WeightGoal.maintain;
-      await tester.pumpAndSettle();
+      Future<void> reopen(WeightGoal goal) async {
+        goalNotifier.value = goal;
+        await tester.pumpWidget(const SizedBox());
+        await _pumpLimits(tester, io);
+      }
+
+      await reopen(WeightGoal.maintain);
       expect(find.text('Eat less by'), findsNothing);
       expect(find.text('Eat more by'), findsNothing);
       expect(find.text('2425 kcal'), findsOneWidget);
 
-      goalNotifier.value = WeightGoal.gain;
-      await tester.pumpAndSettle();
+      await reopen(WeightGoal.gain);
       expect(find.text('Eat less by'), findsNothing);
       expect(find.text('Eat more by'), findsOneWidget);
       expect(find.text('Your daily target: 2425 + 300'), findsOneWidget);
@@ -401,6 +405,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(LimitsScreen), findsNothing);
       expect((io.inputs.measuredKcal, io.inputs.deficitKcal), (2600, 450));
+    });
+
+    testWidgets('"Use these limits" returns to the page before', (
+      tester,
+    ) async {
+      final io = FakeLimitsIo();
+      await tester.pumpWidget(
+        _host(
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () => openSuggestedLimits(context, deps: io.deps),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('useLimits')));
+      await tester.pumpAndSettle();
+      expect(io.applied, hasLength(1));
+      expect(find.byType(LimitsScreen), findsNothing);
+      expect(find.text('open'), findsOneWidget);
     });
 
     testWidgets('a typed number is saved when the app goes to the background', (
@@ -727,8 +754,9 @@ void main() {
 
     testWidgets('shows the mockup entries', (tester) async {
       await pumpSettings(tester);
+      // Only on Today (owner decision, v0.7.2).
+      expect(find.text('Suggested limits'), findsNothing);
       for (final t in [
-        'Suggested limits',
         'Why it works this way',
         'Goal',
         'Appearance',
@@ -740,6 +768,20 @@ void main() {
       ]) {
         expect(find.text(t), findsOneWidget, reason: t);
       }
+    });
+
+    testWidgets('the pages to read are the last section', (tester) async {
+      await pumpSettings(tester);
+      double top(String text) => tester.getTopLeft(find.text(text)).dy;
+      final order = [
+        'App',
+        'Your data',
+        'Delete all data',
+        'Help and info',
+        'Why it works this way',
+        'About this app',
+      ].map(top).toList();
+      expect(order, [...order]..sort());
     });
 
     testWidgets('delete dialog names everything that is deleted', (
@@ -773,7 +815,7 @@ void main() {
       await tester.tap(find.text('Back to settings'));
       await tester.pumpAndSettle();
       expect(find.byType(WhyScreen), findsNothing);
-      expect(find.text('Suggested limits'), findsOneWidget);
+      expect(find.text('Goal'), findsOneWidget);
     });
 
     testWidgets('choice dialog changes the decimal separator', (tester) async {

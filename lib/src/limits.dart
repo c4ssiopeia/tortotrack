@@ -43,10 +43,6 @@ const int lowTargetKcal = 1200;
 /// the offer of new limits.
 const double newLimitsThresholdKg = 5.0;
 
-/// Plateau: trend change below this over [plateauDays] days.
-const double plateauThresholdKg = 0.2;
-const int plateauDays = 21;
-
 /// Reference energy intake the gram amounts are scaled from.
 const double _referenceKcal = 2400;
 
@@ -185,33 +181,4 @@ SuggestedLimits suggestLimits({
 bool needsNewLimits({required double trendKg, required double? basisKg}) {
   if (basisKg == null) return false;
   return (trendKg - basisKg).abs() >= newLimitsThresholdKg - 1e-9;
-}
-
-/// Plateau detection on a trend map ('YYYY-MM-DD' → kg, as produced by
-/// `calculateTrend`). Compares the newest trend value with the value
-/// [plateauDays] days earlier (or the closest earlier day, at most 7 days
-/// further back). Returns false when there is not enough history.
-bool isPlateau(Map<String, double> trendByDate) {
-  if (trendByDate.isEmpty) return false;
-  final dates = trendByDate.keys.toList()..sort();
-  final last = _utc(dates.last);
-  final reference = last.subtract(const Duration(days: plateauDays));
-  final oldest = reference.subtract(const Duration(days: 7));
-
-  String? refKey;
-  for (final d in dates.reversed) {
-    final dt = _utc(d);
-    if (dt.isAfter(reference)) continue;
-    if (dt.isBefore(oldest)) break;
-    refKey = d;
-    break;
-  }
-  if (refKey == null) return false;
-  final change = (trendByDate[dates.last]! - trendByDate[refKey]!).abs();
-  return change < plateauThresholdKg;
-}
-
-DateTime _utc(String s) {
-  final p = s.split('-');
-  return DateTime.utc(int.parse(p[0]), int.parse(p[1]), int.parse(p[2]));
 }

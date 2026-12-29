@@ -1,5 +1,5 @@
 // Constants for the tally categories: the three fixed defaults, the
-// suggestions offered in the "add category" dialog, and the kcal-per-tally
+// suggestions offered in the "add category" sheet, and the kcal-per-tally
 // info texts. Kept in one place so UI and database seed use the same values.
 //
 // Sources for the kcal values: see docs/v0.6/Lastenheft.md and the "Why it
@@ -19,7 +19,7 @@ abstract final class TallyPresetKey {
 
 /// Validation limits for categories (Lastenheft "Kategorien").
 abstract final class TallyRules {
-  static const maxNameLength = 24;
+  static const maxNameLength = 36;
   static const maxUnitLength = 12;
   static const maxNoteLength = 200;
   static const minLimit = 0;
@@ -126,7 +126,8 @@ String get sweetsHintLines => sweetsExamples.take(sweetsHintCount).join('\n');
 /// The one muted line under the hint box.
 const sweetsPackLine = 'Pack says kcal? Divide by 150.';
 
-/// Suggestions offered when the user adds a category.
+/// Suggestions offered when the user adds a category. All of them rest on WHO
+/// advice, as the heading in the sheet says.
 const suggestedTallyPresets = <TallyPreset>[
   TallyPreset(
     key: TallyPresetKey.sugaryDrinks,
@@ -144,6 +145,12 @@ const suggestedTallyPresets = <TallyPreset>[
     info: '500 ml beer ≈ 210 kcal, 200 ml wine ≈ 165 kcal, '
         '40 ml liquor ≈ 90 kcal. WHO: there is no safe level of alcohol.',
   ),
+];
+
+/// Suggestions of earlier versions. No longer offered, but a category made from
+/// one keeps its key and with it its info text.
+const retiredTallyPresets = <TallyPreset>[
+  // Offered in v0.7.0 and v0.7.1.
   // About 61 kcal per 100 ml with barista oat milk and 53–56 kcal per 100 g
   // with whole milk, so roughly 80–90 kcal per cup. No WHO advice behind it.
   TallyPreset(
@@ -155,10 +162,17 @@ const suggestedTallyPresets = <TallyPreset>[
   ),
 ];
 
+/// Every preset a stored category can point to.
+const allTallyPresets = <TallyPreset>[
+  ...fixedTallyPresets,
+  ...suggestedTallyPresets,
+  ...retiredTallyPresets,
+];
+
 /// Info text for a category with this preset key, or `null` for custom ones
 /// (those may carry their own `note`).
 String? presetInfo(String? key) {
-  for (final p in [...fixedTallyPresets, ...suggestedTallyPresets]) {
+  for (final p in allTallyPresets) {
     if (p.key == key) return p.info;
   }
   return null;

@@ -5,7 +5,7 @@ John Walker's [The Hacker's Diet](https://www.fourmilab.ch/hackdiet/).
 Weigh yourself in the morning, let the trend line filter out the daily noise,
 and keep a simple tally of the few foods that matter most.
 
-Version 0.7.1
+Version 0.7.2
 
 ## What the app does
 
@@ -14,7 +14,7 @@ Version 0.7.1
   exponential moving average, see below), which is what really changes.
 - **Tallies instead of calorie counting.** Three fixed categories (Oil and
   spreads, 1 tbsp; Nuts and nut butter, 25 g; Sweets and snacks, 150 kcal)
-  plus your own (for example Sugary drinks, Alcohol or Cappuccino). You tap
+  plus your own (for example Sugary drinks or Alcohol). You tap
   "+" when you eat one portion. Each category can be a limit (at most), a goal
   (at least) or just a count. We recommend up to five, so it stays simple.
 - **Suggested limits.** From your energy use (your own measured value or an

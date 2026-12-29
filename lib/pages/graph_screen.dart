@@ -1,144 +1,24 @@
 // Graph tab: the month chart (weights as dots, EMA trend line, coloured drop
-// lines from trend to weight), plus — new in v0.6 — a trend hint and the
-// "Days on target, last 7 days" card (docs/v0.6/mockup/Graph*.dc.html).
+// lines from trend to weight), plus the "Days on target, last 7 days" card
+// (docs/v0.6/mockup/Graph*.dc.html).
 //
 // Design decision: the chart keeps its old layout and
 // colours (`chartGoalColor`). The only chart change is the paint order: drop
 // lines are drawn BEHIND the weight dots (see [_GraphChart]).
+import 'dart:math' as math;
+
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../database/database.dart';
 import '../database/weight_entry.dart';
 import '../main.dart';
-import '../src/limits.dart';
 import '../src/logical_day.dart';
 import '../src/month_header.dart';
+import '../src/month_trend.dart';
 import '../src/number_format.dart';
-import '../src/tally_labels.dart';
+import '../src/text_measure.dart';
 import '../src/theme.dart';
-
-// ---------------------------------------------------------------------------
-// Trend hint (pure, unit-tested)
-// ---------------------------------------------------------------------------
-
-/// Which hint the card below the chart shows.
-enum TrendHintKind {
-  /// Less than [minTrendDaysForHint] days of trend — too early to judge.
-  notEnoughData,
-
-  /// Newest weight is more than [staleAfterDays] days old — the trend text
-  /// would describe the past, so the hint asks for a new weigh-in instead.
-  stale,
-
-  /// Lose/gain goal but the trend moved less than [plateauThresholdKg] in
-  /// [plateauDays] days (Lastenheft: suggest an adjustment).
-  plateau,
-
-  /// Trend over the last week moves toward the goal.
-  towardGoal,
-
-  /// Trend over the last week moves away from the goal.
-  awayFromGoal,
-
-  /// Flat week, or goal "maintain".
-  steady,
-}
-
-/// Trend days needed before the app comments on the direction. One week is
-/// the window the hint compares, so less than that would compare noise.
-const int minTrendDaysForHint = 8;
-
-/// Days without a new weight after which the trend hint counts as stale.
-const int staleAfterDays = 7;
-
-/// Picks the hint for a trend map ('YYYY-MM-DD' → kg, from `calculateTrend`)
-/// as seen on [today].
-///
-/// Order matters: an outdated trend (newest value — always a real weight —
-/// older than [staleAfterDays]) beats everything, because any statement about
-/// it would be old news; a 3-week plateau beats the 1-week direction, because
-/// a tiny wobble inside a plateau would otherwise read as "still falling".
-TrendHintKind selectTrendHint(
-    Map<String, double> trend, WeightGoal goal, {required DateTime today}) {
-  if (trend.isEmpty) return TrendHintKind.notEnoughData;
-  final dates = trend.keys.toList()..sort();
-  final last = stringToDate(dates.last);
-  final todayDate = DateTime(today.year, today.month, today.day);
-  if (DateTime(last.year, last.month, last.day + staleAfterDays)
-      .isBefore(todayDate)) {
-    return TrendHintKind.stale;
-  }
-  if (trend.length < minTrendDaysForHint) return TrendHintKind.notEnoughData;
-  if (goal != WeightGoal.maintain && isPlateau(trend)) {
-    return TrendHintKind.plateau;
-  }
-  final weekAgo = dateToString(DateTime(last.year, last.month, last.day - 7));
-  // Newest value on or before the day one week back.
-  final refKey = dates.lastWhere((d) => d.compareTo(weekAgo) <= 0,
-      orElse: () => dates.first);
-  return switch (goalDirection(trend[dates.last], trend[refKey], goal)) {
-    true => TrendHintKind.towardGoal,
-    false => TrendHintKind.awayFromGoal,
-    null => TrendHintKind.steady,
-  };
-}
-
-/// Wording of one hint: bold lead sentence, normal follow-up and an optional
-/// link label (opens Settings, where "Suggested limits" lives).
-typedef TrendHintText = ({String lead, String body, String? link});
-
-/// Texts for [kind]. First variant is the mockup's ("Your trend is still
-/// falling. Nothing to change right now."); the plateau text follows the
-/// Lastenheft ("bei 3 Wochen Stillstand (unter 0,2 kg) eine Anpassung
-/// vorschlagen") and suggests a small change of 100 kcal a day.
-TrendHintText trendHintText(TrendHintKind kind, WeightGoal goal,
-    {bool useLbs = false}) {
-  final losing = goal != WeightGoal.gain;
-  final threshold = useLbs
-      ? '${formatNumber(plateauThresholdKg * 2.20462, decimals: 1)} lbs'
-      : '${formatNumber(plateauThresholdKg, decimals: 1)} kg';
-  return switch (kind) {
-    TrendHintKind.notEnoughData => (
-        lead: 'Keep weighing every day.',
-        body: 'The trend needs a week or two of weights before it says much.',
-        link: null,
-      ),
-    TrendHintKind.stale => (
-        lead: 'No new weight for over a week.',
-        body: 'Weigh in again to bring your trend up to date.',
-        link: null,
-      ),
-    TrendHintKind.plateau => (
-        lead: 'Your trend has hardly moved for 3 weeks.',
-        body: 'It changed less than $threshold. Try eating about 100 kcal '
-            '${losing ? 'less' : 'more'} a day.',
-        link: 'Suggested limits',
-      ),
-    TrendHintKind.towardGoal => (
-        lead: 'Your trend is still ${losing ? 'falling' : 'rising'}.',
-        body: 'Nothing to change right now.',
-        link: null,
-      ),
-    TrendHintKind.awayFromGoal => (
-        lead: 'Your trend is ${losing ? 'rising' : 'falling'}.',
-        body: 'Look at the days off target below. '
-            'One week is short, so give it time before changing anything.',
-        link: null,
-      ),
-    TrendHintKind.steady => goal == WeightGoal.maintain
-        ? (
-            lead: 'Your trend is steady.',
-            body: 'That is what maintaining looks like.',
-            link: null,
-          )
-        : (
-            lead: 'Your trend is flat this week.',
-            body: 'Water can hide progress for days. Keep going.',
-            link: null,
-          ),
-  };
-}
 
 // ---------------------------------------------------------------------------
 // Days on target: limit kept or goal reached (pure, unit-tested)
@@ -357,11 +237,6 @@ class _GraphScreenState extends State<GraphScreen> {
   }
 }
 
-/// Mockup hint-card background (#F3E3BC / #3B321E); not a theme role because
-/// only this card uses it.
-Color _hintBackground(bool isDark) =>
-    isDark ? const Color(0xFF3B321E) : const Color(0xFFF3E3BC);
-
 /// Scrollable content below the month header (pure view, used by
 /// [GraphScreen] and the goldens).
 class GraphBody extends StatelessWidget {
@@ -388,10 +263,15 @@ class GraphBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = TortoColors.of(context);
     final allMap = {for (final e in data.weights) e.date: e.weightKg};
-    final trendMap = calculateTrend(allMap);
-    final prefix = DateFormat('yyyy-MM').format(month);
-    final unit = useLbs ? 'lbs' : 'kg';
-    final rateText = _rateText(trendMap, prefix, useLbs, unit);
+    // As on Today: entries after the logical today (wrong clock, import) have
+    // their dot in the chart but do not shape the trend.
+    final todayKey = dateToString(today);
+    final trendMap = calculateTrend({
+      for (final e in data.weights)
+        if (e.date.compareTo(todayKey) <= 0) e.date: e.weightKg,
+    });
+    final changeText =
+        monthChangeText(trendMap, month: month, today: today, useLbs: useLbs);
     final weeks = categoryWeeks(
       activeCategories: data.activeCategories,
       tallies: data.recentTallies,
@@ -402,11 +282,11 @@ class GraphBody extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.only(bottom: 20),
       children: [
-        if (rateText != null)
+        if (changeText != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 4),
             child: Text(
-              rateText,
+              changeText,
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 14, color: c.textMuted),
             ),
@@ -431,13 +311,7 @@ class GraphBody extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TrendHintCard(
-                hint: trendHintText(
-                    selectTrendHint(trendMap, goal, today: today), goal,
-                    useLbs: useLbs),
-              ),
               if (weeks.isNotEmpty) ...[
-                const SizedBox(height: 14),
                 Text(
                   'Days on target, last 7 days',
                   style: TextStyle(
@@ -702,31 +576,6 @@ class _GraphChart extends StatelessWidget {
 
 double _convert(double kg, bool useLbs) => useLbs ? kg * 2.20462 : kg;
 
-String? _rateText(
-    Map<String, double> trendMap, String prefix, bool useLbs, String unit) {
-  final monthTrend = trendMap.entries
-      .where((e) => e.key.startsWith(prefix))
-      .toList()
-    ..sort((a, b) => a.key.compareTo(b.key));
-
-  if (monthTrend.length < 2) return null;
-
-  final first = monthTrend.first.value;
-  final last = monthTrend.last.value;
-  final days = DateTime.parse(monthTrend.last.key)
-      .difference(DateTime.parse(monthTrend.first.key))
-      .inDays;
-  if (days == 0) return null;
-
-  final totalChange = _convert(last - first, useLbs);
-  final perWeek = totalChange / days * 7;
-  final sign = totalChange >= 0 ? '+' : '';
-  final signW = perWeek >= 0 ? '+' : '';
-
-  return 'This month: $sign${formatNumber(totalChange)} $unit  '
-      '($signW${formatNumber(perWeek)} $unit/week)';
-}
-
 class _Legend extends StatelessWidget {
   const _Legend({required this.weightColor, required this.trendColor});
   final Color weightColor;
@@ -764,133 +613,136 @@ class _Dot extends StatelessWidget {
       );
 }
 
-/// Gold hint card below the chart (mockup: 16 px radius, 12/16 padding,
-/// 15/21 text, bold lead sentence). The optional link switches to the
-/// Settings tab, where "Suggested limits" is listed.
-class TrendHintCard extends StatelessWidget {
-  const TrendHintCard({super.key, required this.hint});
-
-  final TrendHintText hint;
-
-  /// Index of the Settings tab in the app shell (Today, List, Graph, Settings).
-  static const int settingsTabIndex = 3;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = TortoColors.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final link = hint.link;
-    return Container(
-      decoration: BoxDecoration(
-        color: _hintBackground(isDark),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text.rich(
-            TextSpan(children: [
-              TextSpan(
-                  text: hint.lead,
-                  style: const TextStyle(fontWeight: FontWeight.w600)),
-              TextSpan(text: ' ${hint.body}'),
-            ]),
-            style: TextStyle(fontSize: 15, height: 21 / 15, color: c.text),
-          ),
-          if (link != null)
-            Semantics(
-              link: true,
-              child: InkWell(
-                onTap: () => DefaultTabController.maybeOf(context)
-                    ?.animateTo(settingsTabIndex),
-                child: ConstrainedBox(
-                  // 44 px touch target like the mockup's buttons.
-                  constraints: const BoxConstraints(minHeight: 44),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    widthFactor: 1,
-                    child: Text(
-                      link,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: c.link,
-                        decoration: TextDecoration.underline,
-                        decorationColor: c.link,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// "Days on target, last 7 days": one row per category with a number, with 7
-/// small squares (oldest left) and "x of 7".
+/// "Days on target, last 7 days": one row per category with a number, with its
+/// full name, 7 small squares (oldest left) and "x of 7".
+///
+/// The squares of all rows stand exactly below each other: every "x of 7" gets
+/// the width of the widest one. Where that leaves too little room for the names
+/// (narrow phone with a large font), the squares move below the name.
 class DaysWithinLimitCard extends StatelessWidget {
   const DaysWithinLimitCard({super.key, required this.weeks});
 
   final List<CategoryWeek> weeks;
 
+  static const double _gap = 10;
+
+  /// Least room for a name beside the squares, at normal font size.
+  static const double _minNameWidth = 80;
+
+  static String _countText(int count, int days) => '$count of $days';
+
   @override
   Widget build(BuildContext context) {
     final c = TortoColors.of(context);
+    final countStyle = TextStyle(fontSize: 14, color: c.textMuted);
+    // Every possible count, not only those shown, so that the squares do not
+    // move from one day to the next either.
+    var countWidth = 0.0;
+    var marksWidth = 0.0;
+    for (final days in {for (final w in weeks) w.days.length}) {
+      for (var n = 0; n <= days; n++) {
+        countWidth = math.max(countWidth,
+            measureText(context, _countText(n, days), countStyle).width);
+      }
+      marksWidth = math.max(marksWidth, _DayMarks.widthOf(days));
+    }
+    countWidth = countWidth.ceilToDouble();
+    final minNameWidth =
+        MediaQuery.textScalerOf(context).scale(_minNameWidth);
+
     return Container(
       decoration: BoxDecoration(
         color: c.card,
         borderRadius: BorderRadius.circular(16),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-      child: Column(
-        children: [
-          for (final w in weeks)
-            Semantics(
-              label: '${w.category.name}: ${w.withinCount} of '
-                  '${w.days.length} days on target',
-              excludeSemantics: true,
-              child: SizedBox(
-                height: 38,
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        // Same short label as the List's tally text.
-                        tallyShortName(w.category),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: c.text),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    for (var i = 0; i < w.days.length; i++) ...[
-                      if (i > 0) const SizedBox(width: 4),
-                      _DayMark(state: w.days[i]),
-                    ],
-                    const SizedBox(width: 10),
-                    Text('${w.withinCount} of ${w.days.length}',
-                        style: TextStyle(fontSize: 14, color: c.textMuted)),
-                  ],
+      child: LayoutBuilder(builder: (context, box) {
+        final beside = box.maxWidth - _gap - marksWidth - _gap - countWidth >=
+            minNameWidth;
+
+        Widget row(CategoryWeek w) {
+          final name = Text(
+            w.category.name,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+                fontSize: 15, fontWeight: FontWeight.w600, color: c.text),
+          );
+          final result = [
+            _DayMarks(days: w.days),
+            const SizedBox(width: _gap),
+            SizedBox(
+              width: countWidth,
+              child: Text(_countText(w.withinCount, w.days.length),
+                  maxLines: 1, textAlign: TextAlign.right, style: countStyle),
+            ),
+          ];
+          if (beside) {
+            return Row(children: [
+              Expanded(child: name),
+              const SizedBox(width: _gap),
+              ...result,
+            ]);
+          }
+          return Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [name, const SizedBox(height: 4), Row(children: result)],
+          );
+        }
+
+        return Column(
+          children: [
+            for (final w in weeks)
+              Semantics(
+                label: '${w.category.name}: ${w.withinCount} of '
+                    '${w.days.length} days on target',
+                excludeSemantics: true,
+                child: ConstrainedBox(
+                  // Grows with a name on two lines or a large font.
+                  constraints: const BoxConstraints(minHeight: 38),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: row(w),
+                  ),
                 ),
               ),
-            ),
-        ],
-      ),
+          ],
+        );
+      }),
     );
   }
+}
+
+/// The squares of one row, oldest day left.
+class _DayMarks extends StatelessWidget {
+  const _DayMarks({required this.days});
+
+  final List<DayLimitState> days;
+
+  static const double _gap = 4;
+
+  static double widthOf(int days) =>
+      days * _DayMark.size + math.max(0, days - 1) * _gap;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (i, d) in days.indexed) ...[
+            if (i > 0) const SizedBox(width: _gap),
+            _DayMark(state: d),
+          ],
+        ],
+      );
 }
 
 class _DayMark extends StatelessWidget {
   const _DayMark({required this.state});
 
   final DayLimitState state;
+
+  static const double size = 11;
 
   @override
   Widget build(BuildContext context) {
@@ -903,8 +755,8 @@ class _DayMark extends StatelessWidget {
       DayLimitState.notLogged => (c.tallyEmpty, Colors.transparent),
     };
     return Container(
-      width: 11,
-      height: 11,
+      width: size,
+      height: size,
       decoration: BoxDecoration(
         color: fill,
         border: Border.all(color: border, width: 2),

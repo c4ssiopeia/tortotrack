@@ -5,7 +5,7 @@
 // The old "+" icon on empty rows and the floating add button are gone
 // (Lastenheft "List: Plus-Button entfällt"). Tapping a day (today or past,
 // never future) opens the day sheet (v0.6.1, lib/widgets/day_sheet.dart):
-// weight and tallies of that day, saved immediately, and "Delete…". Rows have
+// weight and tallies of that day, saved immediately, and "Delete". Rows have
 // no swipe action, so a horizontal swipe always switches tabs (v0.7).
 import 'package:flutter/material.dart';
 import '../database/database.dart';

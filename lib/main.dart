@@ -8,6 +8,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'src/demo_data.dart';
+import 'src/demo_prefs.dart';
 import 'src/limits.dart' show WeightGoal;
 import 'src/logical_day.dart';
 import 'src/theme.dart';
@@ -72,7 +74,15 @@ Future<void> _startup() async {
   // One-shot migration: move the database from the old NativeDatabase path
   // (getApplicationSupportDirectory) to the new sqflite path (getDatabasesPath).
   // Silent — a fresh empty database is created if anything goes wrong.
-  await _migrateLegacyDatabase();
+  //
+  // A demo build leaves everything of the normal app alone: no migration, and
+  // its own settings file (lib/src/demo_prefs.dart), because "Delete all data"
+  // and "Use these limits" also change settings.
+  if (seedDemoData) {
+    await useDemoPrefs();
+  } else {
+    await _migrateLegacyDatabase();
+  }
 
   final prefs = await SharedPreferences.getInstance();
   themeNotifier.value =
@@ -89,7 +99,7 @@ Future<void> _startup() async {
     _ => DecimalSeparator.dot,
   };
   _registerFontLicenses();
-  if (kDebugMode) await db.seedDummyData();
+  if (seedDemoData) await db.seedDummyData();
   runApp(const MainApp());
 }
 

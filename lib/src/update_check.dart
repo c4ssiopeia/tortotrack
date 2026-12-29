@@ -328,11 +328,17 @@ UpdateHttpStatusException _statusError(HttpClientResponse response) {
 enum UpdateStatus { upToDate, available, unknown }
 
 class UpdateResult {
-  const UpdateResult(this.status, [this.latest]) : failure = null, code = null;
+  const UpdateResult(this.status, [this.latest])
+    : failure = null,
+      code = null,
+      unreachable = false;
 
-  const UpdateResult.unknown([this.failure, this.code])
-    : status = UpdateStatus.unknown,
-      latest = null;
+  const UpdateResult.unknown([
+    this.failure,
+    this.code,
+    this.unreachable = false,
+  ]) : status = UpdateStatus.unknown,
+       latest = null;
 
   final UpdateStatus status;
 
@@ -342,6 +348,10 @@ class UpdateResult {
   /// Why [status] is unknown, and the short technical code for it.
   final UpdateFailure? failure;
   final String? code;
+
+  /// Every request failed to connect, so the app seems to have no internet at
+  /// all. [failure] alone cannot tell: it names only the first request.
+  final bool unreachable;
 }
 
 /// Runs update checks and keeps their small state in SharedPreferences:
@@ -411,6 +421,13 @@ class UpdateChecker {
     final current = SemVer.tryParse(currentVersion);
     if (current == null) return const UpdateResult.unknown();
     ({UpdateFailure failure, String code})? problem;
+    var unreachable = true;
+
+    void failed(Object error) {
+      final p = describeUpdateError(error);
+      problem ??= p;
+      unreachable &= p.failure == UpdateFailure.noConnection;
+    }
 
     Future<SemVer?> ask() async {
       try {
@@ -418,7 +435,7 @@ class UpdateChecker {
         if (latest != null) return latest;
         throw const FormatException('no release tag');
       } on Object catch (e) {
-        problem = describeUpdateError(e);
+        failed(e);
       }
       return _fetchRelease?.call();
     }
@@ -427,10 +444,14 @@ class UpdateChecker {
     try {
       latest = await ask().timeout(_totalTimeout);
     } on Object catch (e) {
-      problem ??= describeUpdateError(e);
+      failed(e);
     }
     if (latest == null) {
-      return UpdateResult.unknown(problem?.failure, problem?.code);
+      return UpdateResult.unknown(
+        problem?.failure,
+        problem?.code,
+        unreachable,
+      );
     }
     try {
       final p = await SharedPreferences.getInstance();

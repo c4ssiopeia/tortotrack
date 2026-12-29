@@ -22,9 +22,8 @@ final tallyExamples = <String, String>{
 };
 
 /// The single WHO line the add sheet shows under a picked suggestion
-/// (mockup TodayAdd, decision E16). A suggestion without WHO advice
-/// (cappuccino) shows its kcal info there. The full "what 1 tally is" text with
-/// kcal and examples is shown in the edit/info view instead.
+/// (mockup TodayAdd, decision E16). The full "what 1 tally is" text with kcal
+/// and examples is shown in the edit/info view instead.
 const suggestionWhoLines = <String, String>{
   TallyPresetKey.sugaryDrinks:
       'WHO: keep free sugars below 10% of your energy.',
@@ -39,9 +38,9 @@ String suggestionDefaultUnit(TallyPreset p) =>
         ? '350 ml'
         : p.defaultUnit;
 
-/// All presets (fixed + suggested) by key.
+/// Preset by key, including suggestions that are no longer offered.
 TallyPreset? presetByKey(String? key) {
-  for (final p in [...fixedTallyPresets, ...suggestedTallyPresets]) {
+  for (final p in allTallyPresets) {
     if (p.key == key) return p;
   }
   return null;
@@ -275,9 +274,7 @@ class _CategorySheetState extends State<CategorySheet> {
               ),
               if (!_isEdit) ...[
                 gap,
-                // Not "based on WHO advice": cappuccino is not (v0.7). The WHO
-                // line shows under the suggestions it applies to.
-                Text('Suggestions',
+                Text('Suggestions based on WHO advice',
                     style: TextStyle(fontSize: 14, color: c.textMuted)),
                 // 6 + 2 px chip tap margin = mockup gap 8.
                 const SizedBox(height: 6),

@@ -15,3 +15,9 @@
 
 - [x] 3.1 Widget tests: tallies ±, over limit, weight ±0.05 (E19), empty field, validation, max 5
 - [x] 3.2 Goldens today light/dark + category sheet light/dark (390×844, real fonts)
+
+## 4. Weight entry (0.7.2)
+
+- [x] 4.1 `weight_input.dart`: automatic decimal point, range, hints
+- [x] 4.2 `weight_today_panel.dart` and `weight_entry_sheet.dart` replace the weight field on Today
+- [x] 4.3 Tests: `weight_input_test.dart`, `weight_today_panel_test.dart`

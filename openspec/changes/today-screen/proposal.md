@@ -9,7 +9,7 @@ minute: see the trend, enter the weight, tap a few tallies.
 - Replace the placeholder `TodayScreen` with the real screen: turtle shell panel with
   the trend (existing EMA), the signed change versus 7 days ago and a mini
   line of the last 8 days; a "Weight today" card (keyboard + −/+ 0.1, kg/lbs,
-  decimal separator, empty without an entry); a "Tally" card with one row per active
+  decimal separator, empty without an entry; replaced in 0.7.2, see the spec); a "Tally" card with one row per active
   category (dots, "1 of 3 × 1 tbsp", −/+ never below 0, over-limit colour, no pop-up);
   a "Suggested limits" link and an "Add category" button.
 - Category bottom sheet: suggestions (Sugary drinks, Alcohol) with size chips, name

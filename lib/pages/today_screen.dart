@@ -1,4 +1,4 @@
-// Today tab (start page of v0.6): trend in the turtle shell, today's weight
+// Today tab (start page of v0.6): trend weight in the turtle shell, today's weight
 // and the tallies of the day. Layout: docs/v0.6/mockup/Today.dc.html.
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -12,10 +12,14 @@ import '../src/number_format.dart';
 import '../src/tally_presets.dart';
 import '../src/theme.dart';
 import '../src/update_check.dart';
+import '../src/weekly_trend.dart';
+import '../src/weight_input.dart';
 import '../widgets/category_sheet.dart';
 import '../widgets/tally_row.dart';
+import '../widgets/today_palette.dart';
 import '../widgets/turtle_shell.dart';
-import '../widgets/weight_today_card.dart';
+import '../widgets/weight_entry_sheet.dart';
+import '../widgets/weight_today_panel.dart';
 
 /// Opens the "Suggested limits" page. See [TodayScreen.onOpenSuggestedLimits].
 /// May return a future that completes when the page is closed; Today then
@@ -31,33 +35,25 @@ typedef NewLimitsCheck = Future<bool> Function();
 const String newLimitsHintText =
     'Your weight changed by 5 kg or more — get new limits?';
 
-/// Everything the turtle panel and the weight card need, derived from all
+/// Everything the turtle panel and today's weight need, derived from all
 /// weight entries. Pure data so it can be unit-tested without widgets.
 class TodayTrend {
   const TodayTrend({
-    required this.current,
-    required this.weekAgo,
-    required this.line,
+    required this.trend,
     required this.todayKg,
-    required this.fallbackKg,
   });
 
-  /// Trend (EMA) on the newest day up to today, `null` without any entry.
-  final double? current;
+  /// Trend weight (EMA) on the newest day up to today and its change.
+  final WeeklyTrend trend;
 
-  /// Trend 7 calendar days before that day, `null` if unknown.
-  final double? weekAgo;
-
-  /// Trend of the 8 days ending on the newest day, oldest first.
-  final List<double?> line;
-
-  /// Weight stored for today (`null` = field stays empty).
+  /// Weight stored for today (`null` = none yet).
   final double? todayKg;
 
-  /// Newest weight before today; start value for −/+ on an empty field.
-  final double? fallbackKg;
-
-  static const int lineDays = 8;
+  /// Trend weight a typed weight is compared with; `null` = none. On the
+  /// first day of a trend it is only today's own weight, which says nothing
+  /// about whether that weight was typed correctly.
+  double? get referenceKg =>
+      trend.isFirstDay && todayKg != null ? null : trend.latestKg;
 }
 
 /// Computes [TodayTrend] with the existing Hacker's Diet EMA
@@ -67,27 +63,9 @@ TodayTrend computeTodayTrend(List<WeightEntry> entries, String today) {
     for (final e in entries)
       if (e.date.compareTo(today) <= 0) e.date: e.weightKg,
   };
-  final trend = calculateTrend(weights);
-  final days = trend.keys.toList()..sort();
-  if (days.isEmpty) {
-    return TodayTrend(
-        current: null,
-        weekAgo: null,
-        line: List.filled(TodayTrend.lineDays, null),
-        todayKg: null,
-        fallbackKg: null);
-  }
-  final newest = stringToDate(days.last);
-  // DateTime(y, m, d - n) is calendar arithmetic, safe across DST changes.
-  String back(int n) =>
-      dateToString(DateTime(newest.year, newest.month, newest.day - n));
-  final earlier = (weights.keys.where((d) => d != today).toList()..sort());
   return TodayTrend(
-    current: trend[days.last],
-    weekAgo: trend[back(7)],
-    line: [for (var n = TodayTrend.lineDays - 1; n >= 0; n--) trend[back(n)]],
+    trend: weeklyTrend(calculateTrend(weights), today),
     todayKg: weights[today],
-    fallbackKg: earlier.isEmpty ? null : weights[earlier.last],
   );
 }
 
@@ -146,6 +124,8 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
   int _checkSerial = 0;
   // Newer version found by the automatic update check; shown as a banner.
   SemVer? _update;
+  // The weight sheet is open or opening (guards double taps).
+  bool _editingWeight = false;
 
   DateTime _clockNow() => (widget.clock ?? DateTime.now)();
   String _now() => logicalTodayString(_clockNow());
@@ -262,6 +242,79 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     await _refreshNewLimits();
   }
 
+  /// − and + on today's weight. An older "Undo" would no longer fit.
+  Future<void> _stepWeight(double kg) {
+    ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+    return _db.upsertEntry(_today, kg);
+  }
+
+  /// Opens the sheet and stores what was decided there. Everything belongs to
+  /// the day the sheet was opened on, even if 03:00 passes in between (like
+  /// the List's day sheet), and still works if the tab was left meanwhile.
+  Future<void> _editWeight(TodayTrend t, Rect area) async {
+    if (_editingWeight) return;
+    _editingWeight = true;
+    final day = _today;
+    final database = _db;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final palette = TodayPalette.of(context);
+    final rules =
+        WeightRules(useLbs: useLbsNotifier.value, trendKg: t.referenceKg);
+    messenger?.hideCurrentSnackBar();
+    try {
+      final before = (await database.getEntryForDate(day))?.weightKg;
+      if (!mounted) return;
+      final decision = await showWeightEntrySheet(context,
+          storedKg: before, rules: rules, area: area);
+      final double? after;
+      switch (decision) {
+        case null:
+          return;
+        case SaveWeight(:final kg):
+          if (before != null && rules.fromKg(before) == rules.fromKg(kg)) {
+            return; // unchanged
+          }
+          await database.upsertEntry(day, kg);
+          after = kg;
+        case RemoveWeight():
+          await database.deleteEntry(day);
+          after = null;
+      }
+      messenger?.showSnackBar(weightUndoBar(
+        after == null
+            ? 'Weight removed'
+            : 'Saved ${rules.label(rules.fromKg(after))}',
+        palette: palette,
+        onUndo: () => _undoWeight(database, messenger, day,
+            from: after, to: before),
+      ));
+    } catch (_) {
+      messenger
+          ?.showSnackBar(const SnackBar(content: Text(weightNotChangedText)));
+    } finally {
+      _editingWeight = false;
+    }
+  }
+
+  /// Puts the exact earlier weight back, unless the day was changed elsewhere
+  /// (for example in the List) since then.
+  static Future<void> _undoWeight(
+      AppDatabase database, ScaffoldMessengerState messenger, String day,
+      {required double? from, required double? to}) async {
+    try {
+      final now = (await database.getEntryForDate(day))?.weightKg;
+      if (now != from) return;
+      if (to == null) {
+        await database.deleteEntry(day);
+      } else {
+        await database.upsertEntry(day, to);
+      }
+    } catch (_) {
+      messenger
+          .showSnackBar(const SnackBar(content: Text(weightNotChangedText)));
+    }
+  }
+
   Future<void> _guard(Future<void> Function() action) async {
     try {
       await action();
@@ -286,6 +339,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
             builder: (context, tallySnap) => _content(
               context,
               computeTodayTrend(weightSnap.data ?? const [], _today),
+              weightSnap.hasData || weightSnap.hasError,
               catSnap.data,
               tallySnap.data ?? const [],
             ),
@@ -295,7 +349,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _content(BuildContext context, TodayTrend t,
+  Widget _content(BuildContext context, TodayTrend t, bool weightsLoaded,
       List<TallyCategory>? categories, List<TallyEntry> tallies) {
     final c = TortoColors.of(context);
     final useLbs = useLbsNotifier.value;
@@ -318,19 +372,17 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
             ),
           ],
           const SizedBox(height: 10),
-          Center(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: _shell(t, useLbs),
-            ),
-          ),
+          Center(child: _shell(t.trend, useLbs)),
           const SizedBox(height: 12),
-          WeightTodayCard(
-            todayKg: t.todayKg,
-            fallbackKg: t.fallbackKg,
+          WeightTodayPanel(
+            // A new day starts without anything left over from the last one.
+            key: ValueKey(_today),
+            kg: t.todayKg,
+            loaded: weightsLoaded,
             useLbs: useLbs,
             separator: decimalSeparatorNotifier.value,
-            onSave: (kg) => _db.upsertEntry(_today, kg),
+            onEdit: (area) => _editWeight(t, area),
+            onSave: _stepWeight,
           ),
           // Mockup: 12 px gap + 2 px margin above a 24 px header line. The
           // header row is 48 px (tap target of the link), so the visible
@@ -419,39 +471,61 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _shell(TodayTrend t, bool useLbs) {
-    final unit = useLbs ? 'lbs' : 'kg';
-    double show(double kg) => useLbs ? kg * kLbsPerKg : kg;
-    final current = t.current;
-    if (current == null) {
+  Widget _shell(WeeklyTrend trend, bool useLbs) {
+    final latest = trend.latestKg;
+    if (latest == null) {
       return const TurtleShell(
         trendText: '–',
-        changeText: 'Enter your weight below',
-        line: [],
-        semanticLabel: 'No trend yet. Enter your weight below.',
+        rateText: 'Enter your weight below',
+        semanticLabel: 'No trend weight yet. Enter your weight below.',
       );
     }
-    final trendText = '${formatNumber(show(current))} $unit';
-    final weekAgo = t.weekAgo;
-    final String changeText;
-    if (weekAgo == null) {
-      changeText = 'Change after 7 days';
-    } else {
-      final diff = show(current) - show(weekAgo);
-      final abs = formatNumber(diff.abs());
-      // A difference that rounds to 0.00 gets no sign ("0.00", not "−0.00").
-      final zero = formatNumber(0);
-      final sign = abs == zero ? '' : (diff < 0 ? '−' : '+');
-      changeText = '$sign$abs $unit in 7 days';
-    }
+    final trendText = formatWeight(latest, useLbs);
+    // One sentence for screen readers; the arrow is spoken as a word.
+    final spoken = [
+      '${trend.caption} $trendText',
+      ?switch (trend.direction) {
+        TrendDirection.falling => 'falling',
+        TrendDirection.flat => 'steady',
+        TrendDirection.rising => 'rising',
+        null => null,
+      },
+      ?formatWeeklyTrend(trend, useLbs: useLbs, spoken: true),
+    ].join(', ');
     return TurtleShell(
+      caption: trend.caption,
       trendText: trendText,
-      changeText: changeText,
-      line: t.line,
-      semanticLabel: 'Trend $trendText, $changeText',
+      rateText: formatWeeklyTrend(trend, useLbs: useLbs),
+      direction: trend.direction,
+      semanticLabel: spoken,
     );
   }
 }
+
+/// Bar with "Undo" after a weight was saved or removed.
+SnackBar weightUndoBar(String text,
+        {required TodayPalette palette, required VoidCallback onUndo}) =>
+    SnackBar(
+      behavior: SnackBarBehavior.floating,
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      backgroundColor: palette.plusButton,
+      elevation: 0,
+      duration: const Duration(seconds: 6),
+      // By default a bar with an action stays until it is swiped away.
+      persist: false,
+      content: Text(text,
+          style: TextStyle(
+              fontFamily: TortoFonts.body,
+              fontSize: 15,
+              fontWeight: FontWeight.w500,
+              color: palette.onPlusButton)),
+      action: SnackBarAction(
+        label: 'Undo',
+        textColor: TortoColors.dark.tabIndicator,
+        onPressed: onUndo,
+      ),
+    );
 
 /// Date of the logical day above the turtle (E23: the 03:00 rule must be
 /// visible). Between 00:00 and 03:00 a small hint says the night still

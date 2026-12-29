@@ -13,6 +13,7 @@ import 'package:tortotrack/src/tally_presets.dart';
 import 'package:tortotrack/src/theme.dart';
 import 'package:tortotrack/widgets/day_sheet.dart';
 
+import 'golden_fonts.dart';
 import 'today_test_utils.dart';
 
 /// Plain text of the List row whose date label is [label].
@@ -56,6 +57,9 @@ class _FailingDeleteDb extends AppDatabase {
 }
 
 void main() {
+  // Real glyph widths: the square test font is far wider than the app's.
+  setUpAll(loadAppFonts);
+
   late AppDatabase db;
   setUp(() {
     resetPrefs();
@@ -142,7 +146,7 @@ void main() {
     await closeTestDb(tester, db);
   });
 
-  testWidgets('12 categories: the sheet scrolls to Done and Delete',
+  testWidgets('12 categories: the sheet scrolls to Done and back to Delete',
       (tester) async {
     for (var i = 0; i < 9; i++) {
       await db.addCategory(name: 'Number $i', dailyLimit: 20);
@@ -150,10 +154,11 @@ void main() {
     await pumpList(tester);
     await open(tester, 'Thu, Dec 24');
     expect(tester.takeException(), isNull);
-    await tester.ensureVisible(find.byKey(const Key('daySheetDelete')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('daySheetDelete')).hitTestable(),
-        findsOneWidget);
+    for (final key in ['daySheetDone', 'daySheetDelete']) {
+      await tester.ensureVisible(find.byKey(Key(key)));
+      await tester.pumpAndSettle();
+      expect(find.byKey(Key(key)).hitTestable(), findsOneWidget);
+    }
     await closeTestDb(tester, db);
   });
 
@@ -325,7 +330,7 @@ void main() {
     await closeTestDb(tester, db);
   });
 
-  group('Delete…', () {
+  group('Delete', () {
     final deleteButton = find.byKey(const Key('daySheetDelete'));
     final sheetTitle = find.byKey(const Key('daySheetTitle'));
     const day = '2026-12-24';
@@ -342,25 +347,66 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('bottom left, below Done, away from − / +', (tester) async {
-      final cats = await pumpList(tester);
+    testWidgets('top right beside the title: bin icon and "Delete"',
+        (tester) async {
+      await pumpList(tester);
       await open(tester, 'Thu, Dec 24');
       final r = tester.getRect(deleteButton);
-      final done = tester.getRect(find.byKey(const Key('daySheetDone')));
+      final title = tester.getRect(sheetTitle);
       expect(r.height, greaterThanOrEqualTo(48));
       expect(r.width, greaterThanOrEqualTo(48));
-      expect(r.left, done.left);
-      expect(r.top - done.bottom, greaterThanOrEqualTo(16));
-      for (final c in cats) {
-        final minus = tester.getRect(find.byKey(Key('tallyMinus-${c.id}')));
-        expect(r.right, lessThan(minus.left));
-        expect(r.top - minus.bottom, greaterThan(64));
-      }
-      final text = tester.widget<TextButton>(deleteButton);
-      expect(text.style!.foregroundColor!.resolve({}),
+      expect(r.left, greaterThanOrEqualTo(title.right));
+      expect(r.center.dy, moreOrLessEquals(title.center.dy, epsilon: 1));
+      // The word ends where the cards below end.
+      final word = find.text('Delete');
+      expect(tester.getRect(word).right,
+          moreOrLessEquals(
+              tester.getRect(find.byKey(const Key('daySheetDone'))).right,
+              epsilon: 1));
+      expect(
+          find.descendant(
+              of: deleteButton, matching: find.byIcon(Icons.delete_outline)),
+          findsOneWidget);
+      final button = tester.widget<TextButton>(deleteButton);
+      expect(button.style!.foregroundColor!.resolve({}),
           TortoColors.light.awayFromGoal);
       await closeTestDb(tester, db);
     });
+
+    for (final brightness in Brightness.values) {
+      testWidgets('320 dp, 200 % text, ${brightness.name}: no overflow, '
+          'Delete stays top right', (tester) async {
+        await seedMockup(db);
+        tester.view.physicalSize = const Size(320, 640);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(MaterialApp(
+          theme: buildTheme(brightness),
+          home: MediaQuery(
+            data: const MediaQueryData(
+                size: Size(320, 640), textScaler: TextScaler.linear(2)),
+            child: Scaffold(
+              body: DaySheet(
+                  database: db,
+                  day: DateTime(2026, 12, 24),
+                  today: fixedNow),
+            ),
+          ),
+        ));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final r = tester.getRect(deleteButton);
+        final title = tester.getRect(sheetTitle);
+        expect(title.left, 20);
+        expect(r.left, greaterThanOrEqualTo(title.right));
+        expect(r.right, 300);
+        // At most two lines ("Thu," / "Dec 24").
+        expect(title.height, lessThan(3 * 44));
+        await openDialog(tester);
+        expect(tester.takeException(), isNull);
+        await closeTestDb(tester, db);
+      });
+    }
 
     testWidgets('only shown when the day has something to delete',
         (tester) async {
@@ -371,8 +417,8 @@ void main() {
       Future<void> expectShown(bool shown) async {
         final found = shown ? findsOneWidget : findsNothing;
         expect(deleteButton.hitTestable(), found);
-        expect(find.semantics.byLabel('Delete…'), found);
-        expect(Visibility.of(tester.element(find.text('Delete…'))), shown);
+        expect(find.semantics.byLabel('Delete entries of Wed, Dec 23'), found);
+        expect(Visibility.of(tester.element(find.text('Delete'))), shown);
         // Keyboard: Tab through the whole sheet.
         final button = tester.element(deleteButton);
         var focused = false;

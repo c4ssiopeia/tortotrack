@@ -378,6 +378,25 @@ void main() {
 
     Future<SemVer> v070() async => const SemVer(0, 7, 0);
 
+    test('unreachable: only if every request failed to connect', () async {
+      const offline = SocketException('offline');
+      Future<bool> unreachable(Future<SemVer> Function()? release) async =>
+          (await checker(release).checkNow()).unreachable;
+
+      api.error = offline;
+      expect(await unreachable(null), isTrue);
+      expect(await unreachable(() async => throw offline), isTrue);
+      // One answer, even a bad one, proves that the app has internet.
+      expect(
+          await unreachable(
+              () async => throw const UpdateHttpStatusException(500)),
+          isFalse);
+      expect(await unreachable(v070), isFalse);
+      api.error = const UpdateHttpStatusException(500);
+      expect(await unreachable(() async => throw offline), isFalse);
+      expect(await unreachable(null), isFalse);
+    });
+
     test('API answers: no second request, no failure', () async {
       final r = await checker(v070).checkNow();
       expect(r.latest.toString(), '0.6.2');

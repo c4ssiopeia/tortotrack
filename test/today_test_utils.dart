@@ -94,3 +94,7 @@ Widget todayApp(AppDatabase db,
     ),
   );
 }
+
+/// [text] with its no-break characters replaced by what the reader sees.
+String visibleText(String text) =>
+    text.replaceAll('\u00A0', ' ').replaceAll('\u2060', '');

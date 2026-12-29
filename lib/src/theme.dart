@@ -332,6 +332,9 @@ ThemeData buildTheme(Brightness brightness) {
 
   return ThemeData(
     useMaterial3: true,
+    // The same spacing on every platform. By default Flutter packs controls
+    // tighter on a desktop, which moved the text in the input fields down.
+    visualDensity: VisualDensity.standard,
     brightness: brightness,
     colorScheme: scheme,
     fontFamily: TortoFonts.body,

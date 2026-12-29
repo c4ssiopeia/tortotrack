@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 import '../src/csv_io.dart' show minImportWeightKg, maxImportWeightKg;
+import '../src/demo_data.dart';
 import '../src/energy_prefs.dart';
 import '../src/limits.dart';
 import '../src/logical_day.dart';
@@ -45,13 +46,14 @@ class AppDatabase {
     // On Android/iOS, sqflite's getDatabasesPath() is the standard location.
     // On desktop (Linux/Windows/macOS) we use getApplicationSupportDirectory()
     // because getDatabasesPath() returns an unstable path when running via FFI.
+    const name = seedDemoData ? demoDatabaseName : 'tortotrack.db';
     final String dbPath;
     if (Platform.isAndroid || Platform.isIOS) {
-      dbPath = p.join(await getDatabasesPath(), 'tortotrack.db');
+      dbPath = p.join(await getDatabasesPath(), name);
     } else {
       final dir = await getApplicationSupportDirectory();
       await Directory(dir.path).create(recursive: true);
-      dbPath = p.join(dir.path, 'tortotrack.db');
+      dbPath = p.join(dir.path, name);
     }
     return openAppDatabase(databaseFactory, dbPath);
   }
@@ -236,15 +238,45 @@ class AppDatabase {
     }
   }
 
-  // Seeds 10 days of dummy data, only if the database is currently empty.
+  // Fills the database with the invented days of [demoDays], only if there are
+  // no weights yet. Called at app start only when asked for (see seedDemoData
+  // in lib/src/demo_data.dart).
   Future<void> seedDummyData() async {
     if ((await getAllEntries()).isNotEmpty) return;
-    final weights = [78.4, 78.1, 78.6, 77.9, 78.3, 77.7, 77.5, 77.8, 77.2, 77.0];
-    final today = logicalToday(_clock());
-    for (int i = 9; i >= 0; i--) {
-      final date = DateTime(today.year, today.month, today.day - i);
-      await upsertEntry(dateToString(date), weights[9 - i]);
+    for (final c in demoCategories) {
+      await addCategory(
+          name: c.name,
+          unit: c.unit,
+          dailyLimit: c.number,
+          kind: c.goal ? TallyKind.goal : TallyKind.limit);
     }
+    final categories = await getActiveCategories();
+    final today = logicalToday(_clock());
+    await (await _db).transaction((txn) async {
+      final batch = txn.batch();
+      for (final day in demoDays()) {
+        final date = dateToString(
+            DateTime(today.year, today.month, today.day - day.daysAgo));
+        if (day.weightKg case final kg?) {
+          batch.insert('weight_entries', {'date': date, 'weight_kg': kg});
+        }
+        for (final (i, count) in day.tallies.indexed) {
+          if (count == 0 || i >= categories.length) continue;
+          batch.insert(
+              'tally_entries',
+              {
+                'date': date,
+                'category_id': categories[i].id,
+                'count': count,
+                'limit_at_day': categories[i].dailyLimit,
+                'kind_at_day': categories[i].kind.dbValue,
+              },
+              conflictAlgorithm: ConflictAlgorithm.ignore);
+        }
+      }
+      await batch.commit(noResult: true);
+    });
+    _notify();
   }
 
   // ---------------------------------------------------------------------
